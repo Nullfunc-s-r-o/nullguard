@@ -49,6 +49,8 @@ from nullguard.shared import (
     LLMThrottle,
     SystemHealthMonitor,
     build_metrics_str,
+    compile_ignore,
+    filter_events,
     get_log_hash,
     init_db,
     insert_incident,
@@ -241,7 +243,8 @@ def run_daemon(
         if not os.path.exists(path):
             open(path, "a").close()
         pos = get_last_position(conn, path)
-        targets.append((path, nullguard_core.LogWatcher(path, regex, pos)))
+        watcher = nullguard_core.LogWatcher(path, regex, pos)
+        targets.append((path, watcher, compile_ignore(log_cfg)))
 
     active_incidents: Dict[str, IncidentWindow] = {}
     stop_event = threading.Event()
@@ -267,8 +270,8 @@ def run_daemon(
             health_monitor.check(metrics, ap_obj, metrics_str)
 
             # ── Log polling ───────────────────────────────────────────────
-            for path, watcher in targets:
-                events = watcher.poll()
+            for path, watcher, ignore in targets:
+                events = filter_events(watcher.poll(), ignore)
                 if events:
                     if path not in active_incidents:
                         active_incidents[path] = IncidentWindow(path)

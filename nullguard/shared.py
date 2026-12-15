@@ -19,10 +19,12 @@ Imported by both daemon.py and tui.py so nothing is duplicated.
 """
 import apprise
 import hashlib
+import importlib.util
 import os
 import re
 import socket
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -41,6 +43,21 @@ PID_FILE            = os.environ.get("NULLGUARD_PID",    os.path.join(NULLGUARD_
 DEFAULT_SMART_REGEX = (
     r"(?i)\b(error|err|crit|critical|fatal|panic|exception|traceback|"
     r"fail|failed|warn|warning|alert|emerg)\b"
+)
+
+# Known-harmless lines matched by DEFAULT_SMART_REGEX. Anchored on the verb and
+# the end of the line, so real failures of the same unit still alert.
+DEFAULT_IGNORE_PATTERNS = (
+    r"(?:^|\s)systemd\[1\]: (?:Starting|Started|Finished|Stopping|Stopped) "
+    r"(?:update-notifier-download\.(?:service|timer) - )?"
+    r"Download data for packages that failed at package install time\.{1,3}$",
+)
+
+# Messages that always report a genuine failure. No ignore pattern can drop them.
+PROTECTED_FAILURE_REGEX = re.compile(
+    r"systemd\[\d+\]: (?:Failed to start |Dependency failed for |.*: Failed with result '"
+    r"|.* entered failed state)"
+    r"|Out of memory: Killed process|segfault at |Kernel panic|core dumped|dumped core"
 )
 
 # ── Database ────────────────────────────────────────────────────────────────
@@ -160,6 +177,96 @@ def load_config(config_path: str = DEFAULT_CONFIG_PATH) -> Dict[str, Any]:
         sys.exit(1)
     with open(config_path) as f:
         return yaml.safe_load(f) or {}
+
+
+# ── Log filtering ───────────────────────────────────────────────────────────
+def compile_ignore(log_cfg: Dict[str, Any]) -> list[re.Pattern[str]]:
+    """
+    Compile the ignore patterns for one `logs` entry of config.yaml.
+    Built-in patterns apply only when the entry uses the default regex;
+    the user's `ignore` patterns (a string or a list) are added to them.
+    """
+    path = log_cfg.get("path")
+    user = log_cfg.get("ignore") or []
+    if isinstance(user, str):
+        user = [user]
+    if not isinstance(user, list):
+        raise ValueError(f"Invalid ignore setting for log {path}: expected a string or a list")
+    uses_default = log_cfg.get("preset") == "default" or "regex" not in log_cfg
+    builtin = list(DEFAULT_IGNORE_PATTERNS) if uses_default else []
+
+    compiled: list[re.Pattern[str]] = []
+    for pattern in builtin + user:
+        error = f"Invalid ignore pattern {pattern!r} for log {path}"
+        if not isinstance(pattern, str):
+            raise ValueError(f"{error}: it is not text. Put the pattern in single quotes")
+        try:
+            regex = re.compile(pattern)
+        except re.error as exc:
+            raise ValueError(f"{error}: {exc}") from exc
+        if regex.search(""):
+            raise ValueError(f"{error}: it matches an empty line, so it would hide every line")
+        compiled.append(regex)
+    return compiled
+
+
+def filter_events(events: list[str], ignore: list[re.Pattern[str]]) -> list[str]:
+    """Drop the lines that match an ignore pattern and are not a protected failure."""
+    return [
+        e for e in events
+        if PROTECTED_FAILURE_REGEX.search(e) or not any(p.search(e) for p in ignore)
+    ]
+
+
+# The daemon compiles `regex` with C++ std::regex, so Python's `re` cannot check it.
+# A child process keeps the watcher's console output out of the terminal.
+_CHECK_REGEX_SCRIPT = """
+import os, sys, nullguard_core
+try:
+    nullguard_core.LogWatcher(os.devnull, sys.argv[1], 0)
+except RuntimeError as exc:
+    sys.stderr.write(str(exc))
+    sys.exit(3)
+"""
+
+
+def _check_regex(path: str, pattern: object) -> None:
+    error = f"Invalid regex {pattern!r} for log {path}"
+    if not isinstance(pattern, str):
+        raise ValueError(f"{error}: it is not text. Put the pattern in single quotes")
+    spec = importlib.util.find_spec("nullguard_core")
+    if spec is None or spec.origin is None:
+        return  # the C++ core is not built; the daemon reports that itself
+    search_path = [os.path.dirname(spec.origin), os.environ.get("PYTHONPATH", "")]
+    try:
+        # -P keeps the current directory off the import path, so a file there is never run.
+        result = subprocess.run(
+            [sys.executable, "-P", "-c", _CHECK_REGEX_SCRIPT, pattern],
+            capture_output=True, text=True, timeout=10,
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, search_path))},
+        )
+    except subprocess.TimeoutExpired:
+        return
+    if result.returncode == 3:
+        raise ValueError(
+            f"{error}: {result.stderr.strip()} "
+            "(it uses C++ ECMAScript syntax; only a leading (?i) flag is supported)"
+        )
+
+
+def check_log_config(config: Any) -> None:
+    """Raise ValueError, with an actionable message, for a `logs` section the daemon cannot use."""
+    if not isinstance(config, dict):
+        raise ValueError("the file must contain `key: value` settings")
+    for log_cfg in config.get("logs") or []:
+        if not isinstance(log_cfg, dict):
+            raise ValueError(f"each `logs` entry needs a `path:` key, got {log_cfg!r}")
+        path = log_cfg.get("path")
+        if not path:
+            continue  # the daemon skips these too
+        compile_ignore(log_cfg)
+        if log_cfg.get("preset") != "default" and "regex" in log_cfg:
+            _check_regex(path, log_cfg["regex"])
 
 
 # ── Utilities ───────────────────────────────────────────────────────────────

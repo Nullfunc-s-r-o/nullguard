@@ -173,6 +173,10 @@ logs:
   # Use 'preset: default' for the smart universal regex.
   - path: "/var/log/syslog"
     preset: "default"
+    # Optional: lines matching any of these Python regexes (case-sensitive) never raise an incident.
+    # Ignore patterns cannot hide known failures (e.g. "Failed to start", segfaults).
+    # ignore:
+    #   - 'my-noisy\.service'
 
 health_alerts:
   cooldown_seconds: 300
@@ -187,6 +191,43 @@ health_alerts:
     load: 4.0
     load_5m: 3.5
 ```
+
+### Ignoring noisy log lines
+
+Each `logs` entry can list `ignore` patterns. A matching line never raises an incident.
+
+```yaml
+logs:
+  - path: "/var/log/syslog"
+    preset: "default"
+    ignore:
+      - 'my-noisy\.service'
+      - '(?i)healthcheck timed out'
+```
+
+- `ignore` takes one pattern or a list. Patterns use Python `re` syntax and are case-sensitive unless they start with `(?i)`. The `regex` setting is different: it uses C++ ECMAScript syntax.
+- Write patterns in single quotes, so that YAML keeps backslashes as they are.
+- A pattern that matches an empty line, such as `.*`, is rejected by `nullguard start`.
+- With the default preset, the routine start and stop messages of Ubuntu's `update-notifier-download` service and timer are ignored automatically.
+
+#### Failures that cannot be ignored
+
+A line containing any of these is kept even if an `ignore` pattern matches it (matching is case-sensitive):
+
+| Message | Meaning |
+|---|---|
+| `systemd[<pid>]: Failed to start ` | A unit did not start |
+| `systemd[<pid>]: Dependency failed for ` | A unit was not started because a dependency failed |
+| `systemd[<pid>]: <unit>: Failed with result '...'` | A unit failed |
+| `systemd[<pid>]: <unit> entered failed state` | A unit failed (older systemd) |
+| `Out of memory: Killed process` | The kernel killed a process to free memory |
+| `segfault at ` | A process crashed on a bad memory access |
+| `Kernel panic` | The kernel stopped |
+| `core dumped`, `dumped core` | A process crashed and left a core dump |
+
+**Why:** an `ignore` pattern that is broader than intended, such as `error` or a unit name, must not silence a real outage. The trade-off is that you cannot silence a unit that genuinely fails again and again.
+
+**Limits:** this list only protects lines from `ignore`. It does not add detection: a line must first match the log's `regex` or default preset. With the default preset, out-of-memory kill and core dump messages that contain none of its keywords do not raise an incident. Other failures not listed here can still be hidden by a broad pattern.
 
 ### System Health Alert Debouncing
 

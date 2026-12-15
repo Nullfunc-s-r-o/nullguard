@@ -41,6 +41,7 @@ from nullguard.shared import (
     DEFAULT_CONFIG_PATH,
     DEFAULT_DB_PATH,
     PID_FILE,
+    check_log_config,
     init_db,
     load_config,
 )
@@ -191,6 +192,19 @@ def cmd_start(
     if _daemon_alive():
         console.print(f"[yellow]Daemon is already running (PID {_read_pid()}).[/yellow]")
         raise typer.Exit()
+
+    # The detached daemon has no terminal, so report config errors here.
+    try:
+        check_log_config(load_config(config_path))
+    except (ValueError, yaml.YAMLError) as exc:
+        hint = ""
+        if isinstance(exc, yaml.YAMLError):
+            hint = "\nTip: write regex patterns in single quotes, e.g. 'my\\.service'."
+        console.print(
+            f"Config error in {config_path}: {exc}{hint}\nEdit that file, then run nullguard start again.",
+            style="red", markup=False, soft_wrap=True,
+        )
+        raise typer.Exit(1) from exc
 
     if foreground:
         console.print("[green]Starting NullGuard daemon in foreground...[/green]")

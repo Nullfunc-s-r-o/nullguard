@@ -19,6 +19,10 @@ logs:
   # Use 'preset: default' for the smart universal regex.
   - path: "/var/log/syslog"
     preset: "default"
+    # Optional: lines matching any of these Python regexes (case-sensitive) never raise an incident.
+    # Ignore patterns cannot hide known failures (e.g. "Failed to start", segfaults).
+    # ignore:
+    #   - 'my-noisy\.service'
 
 health_alerts:
   cooldown_seconds: 300

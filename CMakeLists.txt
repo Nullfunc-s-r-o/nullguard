@@ -27,3 +27,15 @@ set_target_properties(nullguard_core PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )
+
+# pybind11 passes a plain -flto to GCC, which warns that the link step runs serially.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    include(CheckCXXCompilerFlag)
+    # The check must link with the flag too: older GCC only rejects it there.
+    set(CMAKE_REQUIRED_LINK_OPTIONS -flto=auto)
+    check_cxx_compiler_flag(-flto=auto HAS_FLTO_AUTO)
+    unset(CMAKE_REQUIRED_LINK_OPTIONS)
+    if(HAS_FLTO_AUTO)
+        target_link_options(nullguard_core PRIVATE -flto=auto)
+    endif()
+endif()
