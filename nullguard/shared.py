@@ -40,9 +40,15 @@ DEFAULT_CONFIG_PATH = os.environ.get("NULLGUARD_CONFIG", os.path.join(NULLGUARD_
 DEFAULT_DB_PATH     = os.environ.get("NULLGUARD_DB",     os.path.join(NULLGUARD_DIR, "nullguard_state.db"))
 PID_FILE            = os.environ.get("NULLGUARD_PID",    os.path.join(NULLGUARD_DIR, "nullguard.pid"))
 
+# Reports of a process killed for lack of memory. Most contain none of the severity words.
+_OOM_KILL_PHRASES = (
+    r"out of memory: killed process|invoked oom-killer|killed by the oom killer"
+    r"|killed \S+ due to memory pressure"
+)
+
 DEFAULT_SMART_REGEX = (
     r"(?i)\b(error|err|crit|critical|fatal|panic|exception|traceback|"
-    r"fail|failed|warn|warning|alert|emerg)\b"
+    r"fail|failed|warn|warning|alert|emerg|" + _OOM_KILL_PHRASES + r")\b"
 )
 
 # Known-harmless lines matched by DEFAULT_SMART_REGEX. Anchored on the verb and
@@ -57,7 +63,8 @@ DEFAULT_IGNORE_PATTERNS = (
 PROTECTED_FAILURE_REGEX = re.compile(
     r"systemd\[\d+\]: (?:Failed to start |Dependency failed for |.*: Failed with result '"
     r"|.* entered failed state)"
-    r"|Out of memory: Killed process|segfault at |Kernel panic|core dumped|dumped core"
+    r"|segfault at |Kernel panic|core dumped|dumped core"
+    r"|(?i:" + _OOM_KILL_PHRASES + r")"
 )
 
 # The daemon shares one connection between its main loop and incident threads.
