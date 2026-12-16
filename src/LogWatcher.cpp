@@ -17,12 +17,23 @@
 #include <iostream>
 #include <string>
 
-LogWatcher::LogWatcher(const std::string& path, const std::string& pattern, long long initialPos) 
-	: filePath(path) {
+namespace {
+
+// std::regex has no inline flags, so a leading (?i) is turned into icase.
+std::regex compileFilter(const std::string& pattern) {
 	if (pattern.rfind("(?i)", 0) == 0) {
-		filterRegex = std::regex(pattern.substr(4), std::regex_constants::ECMAScript | std::regex_constants::icase);
-	} else {
-		filterRegex = std::regex(pattern);
+		return std::regex(pattern.substr(4), std::regex_constants::ECMAScript | std::regex_constants::icase);
+	}
+	return std::regex(pattern);
+}
+
+} // namespace
+
+LogWatcher::LogWatcher(const std::string& path, const std::string& pattern, long long initialPos,
+	const std::string& extraPattern)
+	: filePath(path), filterRegex(compileFilter(pattern)), hasExtraRegex(!extraPattern.empty()) {
+	if (hasExtraRegex) {
+		extraRegex = compileFilter(extraPattern);
 	}
 	
 	stat(filePath.c_str(), &fileId);
@@ -88,7 +99,8 @@ void LogWatcher::readLines(std::vector<std::string>& events, bool keepPartial) {
 	while (std::getline(fileStream, line)) {
 		// eof() here means the line has no newline yet.
 		if (fileStream.eof() && !keepPartial) break;
-		if (std::regex_search(line, filterRegex)) {
+		if (std::regex_search(line, filterRegex) ||
+			(hasExtraRegex && std::regex_search(line, extraRegex))) {
 			events.push_back(line);
 		}
 		if (!fileStream.eof()) lastReadPosition = fileStream.tellg();

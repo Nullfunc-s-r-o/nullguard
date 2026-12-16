@@ -195,6 +195,20 @@ def load_config(config_path: str = DEFAULT_CONFIG_PATH) -> Dict[str, Any]:
 
 
 # ── Log filtering ───────────────────────────────────────────────────────────
+PRESETS = ("default",)
+
+
+def log_patterns(log_cfg: Dict[str, Any]) -> tuple[str, str]:
+    """
+    Return the watcher's main and extra pattern for one `logs` entry.
+    With a preset, `regex` adds to the built-in rules; without one, it replaces them.
+    """
+    custom = log_cfg.get("regex")
+    if log_cfg.get("preset") == "default":
+        return DEFAULT_SMART_REGEX, custom or ""
+    return (DEFAULT_SMART_REGEX if custom is None else custom), ""
+
+
 def compile_ignore(log_cfg: Dict[str, Any]) -> list[re.Pattern[str]]:
     """
     Compile the ignore patterns for one `logs` entry of config.yaml.
@@ -279,8 +293,13 @@ def check_log_config(config: Any) -> None:
         path = log_cfg.get("path")
         if not path:
             continue  # the daemon skips these too
+        preset = log_cfg.get("preset")
+        if preset is not None and preset not in PRESETS:
+            raise ValueError(
+                f"Unknown preset {preset!r} for log {path}: use one of {', '.join(PRESETS)}"
+            )
         compile_ignore(log_cfg)
-        if log_cfg.get("preset") != "default" and "regex" in log_cfg:
+        if "regex" in log_cfg:
             _check_regex(path, log_cfg["regex"])
 
 

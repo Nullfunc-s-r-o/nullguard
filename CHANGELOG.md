@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.1.0] - 2026-12-16
 
 ### Added
+- **Own matches on top of a preset**: `regex` next to `preset: "default"` now adds to the built-in rules. It used to be ignored, so such a config may raise more incidents, and an invalid `regex` there now stops `nullguard start`.
+- An unknown `preset` name is reported as a config error at startup.
 - **Per-log `ignore` setting**: lines matching any of the listed Python regexes no longer raise an incident. Known failure messages (such as `Failed to start`) are never ignored, and patterns that match an empty line are rejected.
 - **Secret masking**: common credential formats in log lines are replaced with `[REDACTED]` before they reach the LLM or alert channels.
 - **Config errors at startup**: `nullguard start` now reports YAML mistakes and invalid `regex` or `ignore` patterns, with the config file path, instead of failing without a reason.

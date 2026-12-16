@@ -46,7 +46,6 @@ from nullguard.redact import redact
 from nullguard.shared import (
     DEFAULT_CONFIG_PATH,
     DEFAULT_DB_PATH,
-    DEFAULT_SMART_REGEX,
     LLMThrottle,
     SystemHealthMonitor,
     build_metrics_str,
@@ -56,6 +55,7 @@ from nullguard.shared import (
     init_db,
     insert_incident,
     load_config,
+    log_patterns,
     get_last_position,
     save_last_position,
     save_metrics_snapshot,
@@ -241,12 +241,11 @@ def run_daemon(
         path = log_cfg.get("path")
         if not path:
             continue
-        regex = DEFAULT_SMART_REGEX if log_cfg.get("preset") == "default" \
-                else log_cfg.get("regex", DEFAULT_SMART_REGEX)
+        regex, extra_regex = log_patterns(log_cfg)
         if not os.path.exists(path):
             open(path, "a").close()
         pos = get_last_position(conn, path)
-        watcher = nullguard_core.LogWatcher(path, regex, pos)
+        watcher = nullguard_core.LogWatcher(path, regex, pos, extra_regex)
         targets.append((path, watcher, compile_ignore(log_cfg)))
 
     active_incidents: Dict[str, IncidentWindow] = {}

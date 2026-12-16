@@ -173,6 +173,9 @@ logs:
   # Use 'preset: default' for the smart universal regex.
   - path: "/var/log/syslog"
     preset: "default"
+    # Optional: with a preset, `regex` adds your own matches to the built-in rules.
+    # Without a preset, it replaces them.
+    # regex: '(?i)timeout'
     # Optional: lines matching any of these Python regexes (case-sensitive) never raise an incident.
     # Ignore patterns cannot hide known failures (e.g. "Failed to start", segfaults).
     # ignore:
@@ -212,7 +215,7 @@ logs:
 
 #### Failures that cannot be ignored
 
-A line containing any of these is kept even if an `ignore` pattern matches it (matching is case-sensitive):
+A line containing any of these is kept even if an `ignore` pattern matches it (matching is case-sensitive unless noted):
 
 | Message | Meaning |
 |---|---|
@@ -220,14 +223,15 @@ A line containing any of these is kept even if an `ignore` pattern matches it (m
 | `systemd[<pid>]: Dependency failed for ` | A unit was not started because a dependency failed |
 | `systemd[<pid>]: <unit>: Failed with result '...'` | A unit failed |
 | `systemd[<pid>]: <unit> entered failed state` | A unit failed (older systemd) |
-| `Out of memory: Killed process` | The kernel killed a process to free memory |
+| `out of memory: killed process`, `invoked oom-killer` (any case) | The kernel killed a process to free memory |
+| `killed by the oom killer`, `killed <cgroup> due to memory pressure` (any case) | systemd or systemd-oomd reported such a kill |
 | `segfault at ` | A process crashed on a bad memory access |
 | `Kernel panic` | The kernel stopped |
 | `core dumped`, `dumped core` | A process crashed and left a core dump |
 
 **Why:** an `ignore` pattern that is broader than intended, such as `error` or a unit name, must not silence a real outage. The trade-off is that you cannot silence a unit that genuinely fails again and again.
 
-**Limits:** this list only protects lines from `ignore`. It does not add detection: a line must first match the log's `regex` or default preset. With the default preset, out-of-memory kill and core dump messages that contain none of its keywords do not raise an incident. Other failures not listed here can still be hidden by a broad pattern.
+**Limits:** this list only protects lines from `ignore`. It does not add detection: a line must first match the log's `regex` or default preset. With the default preset, core dump messages that contain none of its keywords do not raise an incident. Other failures not listed here can still be hidden by a broad pattern.
 
 ### System Health Alert Debouncing
 

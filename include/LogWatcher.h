@@ -26,6 +26,8 @@ private:
 	std::ifstream fileStream; // Input file stream to read the log file
 	std::streampos lastReadPosition; // Position in the file where the last read ended
 	std::regex filterRegex; // Regex to filter log lines
+	std::regex extraRegex; // Optional second filter; a line may match either one
+	bool hasExtraRegex = false;
 	struct stat fileId {}; // Device and inode of the open file, to notice a replaced one
 
 	// Append matching lines from lastReadPosition on. An unterminated last line
@@ -34,7 +36,8 @@ private:
 
 public:
 	// Constructor initializes the watcher with file path, regex pattern, and optional starting position
-	LogWatcher(const std::string& path, const std::string& pattern, long long initialPos = 0);
+	LogWatcher(const std::string& path, const std::string& pattern, long long initialPos = 0,
+		const std::string& extraPattern = "");
 	~LogWatcher(); // Destructor
 
 	std::vector<std::string> poll(); // Method to poll the log file for new matching entries

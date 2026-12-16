@@ -113,7 +113,6 @@ def test_builtin_patterns_alone_never_match_failures(message: str) -> None:
     {},
     {"logs": None},
     {"logs": [{"path": "/x"}]},
-    {"logs": [{"path": "/x", "preset": "default", "regex": "("}]},
     {"logs": [{"ignore": ["("]}]},
 ])
 def test_configs_the_daemon_accepts_stay_valid(config: dict[str, object]) -> None:
