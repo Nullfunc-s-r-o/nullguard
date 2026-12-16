@@ -287,6 +287,7 @@ logs:
 
 ## 🔒 Security Notes
 
+- Passwords, tokens, private keys and URL credentials found in log lines are masked before the lines are sent to the LLM or to alert channels. Masking is pattern-based and will not catch every secret; IP addresses, user names and hostnames are sent as they are. The local database keeps the original lines.
 - Never commit real API keys or Apprise tokens to `config.yaml`. Use environment variables for LLM keys.
 - The `docker-compose.yml` mounts the Docker socket **read-only** (`ro`).
 - `config.yaml` is git-ignored by default to prevent accidental secret leakage.

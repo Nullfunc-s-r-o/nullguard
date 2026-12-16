@@ -42,6 +42,7 @@ except ImportError:
     print("[NullGuard daemon] nullguard_core not found. Build the C++ extension first.")
     sys.exit(1)
 
+from nullguard.redact import redact
 from nullguard.shared import (
     DEFAULT_CONFIG_PATH,
     DEFAULT_DB_PATH,
@@ -120,6 +121,8 @@ def _process_incident(
         total += c
         lines.append(f" - {data['text']}" + (f" (Repeated {c}x)" if c > 1 else ""))
     summary = "\n".join(lines)
+    # The local database keeps the original lines; the LLM and alerts get a masked copy.
+    safe_summary = redact(summary)
 
     # Write incident row immediately — analysis will be updated in-place
     incident_id = insert_incident(conn, incident.path, summary, metrics_str, total)
@@ -130,19 +133,19 @@ def _process_incident(
         analysis = "LLM throttled — rate limit active. Alert dispatched without RCA."
         update_incident_analysis(conn, incident_id, analysis)
         if ap_obj:
-            _dispatch_apprise(ap_obj, incident.path, summary, metrics_str, analysis, total)
+            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total)
         return
 
     if not ai_enabled:
         analysis = "AI Analysis Disabled."
         update_incident_analysis(conn, incident_id, analysis)
         if ap_obj:
-            _dispatch_apprise(ap_obj, incident.path, summary, metrics_str, analysis, total)
+            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total)
         return
 
     prompt = (
         f"Hardware Snapshot:\n{metrics_str}\n\n"
-        f"Incident in {incident.path} ({total} events):\n{summary}\n\n"
+        f"Incident in {incident.path} ({total} events):\n{safe_summary}\n\n"
         "Provide a concise 1-2 sentence root cause analysis and mitigation advice."
     )
     analysis = "Analysis Failed."
@@ -164,7 +167,7 @@ def _process_incident(
     finally:
         update_incident_analysis(conn, incident_id, analysis)
         if ap_obj:
-            _dispatch_apprise(ap_obj, incident.path, summary, metrics_str, analysis, total)
+            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total)
 
 
 # ── Docker helper ───────────────────────────────────────────────────────────
