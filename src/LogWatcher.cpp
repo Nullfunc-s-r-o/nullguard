@@ -16,9 +16,6 @@
 #include "LogWatcher.h"
 #include <iostream>
 #include <string>
-#include <filesystem>
-
-namespace fs = std::filesystem;
 
 LogWatcher::LogWatcher(const std::string& path, const std::string& pattern, long long initialPos) 
 	: filePath(path) {
@@ -28,6 +25,7 @@ LogWatcher::LogWatcher(const std::string& path, const std::string& pattern, long
 		filterRegex = std::regex(pattern);
 	}
 	
+	stat(filePath.c_str(), &fileId);
 	fileStream.open(filePath, std::ios::binary);
 
 	if (fileStream.is_open()) {
@@ -56,38 +54,46 @@ LogWatcher::~LogWatcher() {
 std::vector<std::string> LogWatcher::poll() {
 	std::vector<std::string> events;
 
-	if (!fs::exists(filePath)) return events;
-	if (!fileStream.is_open()) return events;
+	struct stat current {};
+	if (stat(filePath.c_str(), &current) != 0) return events;
 
-	std::uintmax_t currentSize = fs::file_size(filePath);
-
-	if (currentSize == lastReadPosition) {
-		return events;
-	}
-
-	if (currentSize < lastReadPosition) {
-		std::cout << "[INFO] Log rotation detected. Resetting pointer." << '\n';
-		lastReadPosition = 0;
-
-		fileStream.close();
+	if (current.st_ino != fileId.st_ino || current.st_dev != fileId.st_dev) {
+		// Renamed and recreated: finish the old file first, then start the new one.
+		std::cout << "[INFO] Log rotation detected. Reopening file." << '\n';
+		if (fileStream.is_open()) {
+			readLines(events, true);
+			fileStream.close();
+		}
+		fileStream.clear();
 		fileStream.open(filePath, std::ios::binary);
+		if (!fileStream.is_open()) return events;
+		fileId = current;
+		lastReadPosition = 0;
+	} else if (!fileStream.is_open()) {
+		return events;
+	} else if (current.st_size < static_cast<std::streamoff>(lastReadPosition)) {
+		std::cout << "[INFO] Log truncation detected. Resetting pointer." << '\n';
+		lastReadPosition = 0;
 	}
 
+	readLines(events, false);
+	return events;
+}
+
+void LogWatcher::readLines(std::vector<std::string>& events, bool keepPartial) {
 	fileStream.clear();
 	fileStream.seekg(lastReadPosition);
 
-	std::string line{};
-
+	std::string line;
 	while (std::getline(fileStream, line)) {
+		// eof() here means the line has no newline yet.
+		if (fileStream.eof() && !keepPartial) break;
 		if (std::regex_search(line, filterRegex)) {
 			events.push_back(line);
 		}
+		if (!fileStream.eof()) lastReadPosition = fileStream.tellg();
 	}
-
 	fileStream.clear();
-	lastReadPosition = fileStream.tellg();
-
-	return events;
 }
 
 long long LogWatcher::get_position() const {

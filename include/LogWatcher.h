@@ -18,6 +18,7 @@
 #include <fstream>
 #include <vector>
 #include <regex>
+#include <sys/stat.h>
 
 class LogWatcher {
 private:
@@ -25,6 +26,11 @@ private:
 	std::ifstream fileStream; // Input file stream to read the log file
 	std::streampos lastReadPosition; // Position in the file where the last read ended
 	std::regex filterRegex; // Regex to filter log lines
+	struct stat fileId {}; // Device and inode of the open file, to notice a replaced one
+
+	// Append matching lines from lastReadPosition on. An unterminated last line
+	// is left for the next call unless keepPartial is set.
+	void readLines(std::vector<std::string>& events, bool keepPartial);
 
 public:
 	// Constructor initializes the watcher with file path, regex pattern, and optional starting position
