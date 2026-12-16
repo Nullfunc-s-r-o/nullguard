@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Config errors at startup**: `nullguard start` now reports YAML mistakes and invalid `regex` or `ignore` patterns, with the config file path, instead of failing without a reason.
 
 ### Fixed
+- Database writes from the daemon's threads are serialized on their shared connection.
 - Log lines are no longer lost when a log file is rotated by renaming, and a line that is still being written is read once it is complete.
 - The default preset no longer alerts on the routine start and stop lines of the `update-notifier-download` service and timer, whose description contains the word "failed". Real failures of the unit still alert.
 - The C++ core builds without the GCC `lto-wrapper` serial compilation warning.
