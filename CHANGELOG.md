@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.3] - 2026-12-15
+## [1.1.0] - 2026-12-16
 
 ### Added
 - **Per-log `ignore` setting**: lines matching any of the listed Python regexes no longer raise an incident. Known failure messages (such as `Failed to start`) are never ignored, and patterns that match an empty line are rejected.
