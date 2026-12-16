@@ -27,19 +27,23 @@ _SECRET_KEY = (
     r"|secret[_-]?key|private[_-]?key|client[_-]?secret)"
 )
 
+_VALUE = r"(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"'&,;]+)"
+
 _RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     # PEM private keys, whole block or just the header line
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:.*?-----END [A-Z ]*PRIVATE KEY-----|[^\n]*)", re.S), MASK),
-    # user:password@ in URLs
-    (re.compile(r"\b([a-z][a-z0-9+.-]*://)[^\s/@:'\"]*:[^\s/'\"]+@", re.I), rf"\1{MASK}@"),
+    # user:password@ in URLs; the scheme length is bounded to keep long lines fast
+    (re.compile(r"\b([a-z][a-z0-9+.-]{0,30}://)[^\s/@:'\"]*:[^\s/'\"]+@", re.I), rf"\1{MASK}@"),
     # HTTP credentials
     (re.compile(r"\b(authorization[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|basic|token)\s+)?)[^\s\"',;]+", re.I), rf"\1{MASK}"),
     (re.compile(r"\b(bearer\s+)[A-Za-z0-9._~+/-]{16,}=*", re.I), rf"\1{MASK}"),
     (re.compile(r"\b((?:set-)?cookie:\s*)[^\n\"']+", re.I), rf"\1{MASK}"),
-    # key=value and "key": "value"; the key may carry a prefix such as DB_PASSWORD
-    (re.compile(
-        rf"({_SECRET_KEY}[\"']?(?:\s*=\s*|[\"']?:\s+|[\"']:))"
-        r"(\"[^\"\n]*\"|'[^'\n]*'|[^\s\"'&,;]+)", re.I), rf"\1{MASK}"),
+    # key=value and "key": "value"; the key may carry a prefix such as DB_PASSWORD.
+    # A path after "=" is left alone, so sudo's PWD=/home/user stays readable.
+    (re.compile(rf"({_SECRET_KEY}[\"']?\s*=\s*(?!/)|{_SECRET_KEY}[\"']:\s*){_VALUE}", re.I), rf"\1{MASK}"),
+    # key: value is also how ordinary messages read ("token: expired"),
+    # so the value must contain something other than letters.
+    (re.compile(rf"({_SECRET_KEY}:\s+)(?=[\"']|[A-Za-z]*[^A-Za-z\s\"'&,;.:]){_VALUE}", re.I), rf"\1{MASK}"),
     # Well-known token formats
     (re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+"), MASK),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"), MASK),
