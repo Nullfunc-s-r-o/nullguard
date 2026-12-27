@@ -225,6 +225,8 @@ def run_daemon(
         sustained_cycles=int(health_cfg.get("sustained_cycles", 3)),
         sustained_seconds=float(health_cfg.get("sustained_seconds", 0.0)),
         min_load_5m=float(health_cfg["min_load_5m"]) if "min_load_5m" in health_cfg else None,
+        notify_recovery=bool(health_cfg.get("notify_recovery", True)),
+        recovery_seconds=float(health_cfg.get("recovery_seconds", 60)),
     )
 
     conn = init_db(db_path)

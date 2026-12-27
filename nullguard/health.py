@@ -19,6 +19,7 @@ nullguard/health.py — OS metric formatting and threshold alerts.
 import socket
 import threading
 import time
+from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 import apprise
@@ -41,8 +42,32 @@ def build_metrics_str(metrics: Dict[str, float], docker_run: int, docker_total: 
     )
 
 
+def format_duration(seconds: float) -> str:
+    """Format a duration for people: '45s', '12 min', '2 h 5 min'."""
+    if seconds < 60:
+        return f"{int(seconds)}s"
+    minutes = int(seconds // 60)
+    if minutes < 60:
+        return f"{minutes} min"
+    return f"{minutes // 60} h {minutes % 60} min"
+
+
+@dataclass
+class _MetricState:
+    """Alert state of one metric."""
+
+    breach_count: int = 0
+    breach_start: float = 0.0
+    last_alert: Optional[float] = None
+    # From the first alert until the recovery
+    firing: bool = False
+    firing_since: float = 0.0
+    peak: float = 0.0
+    normal_since: Optional[float] = None
+
+
 class SystemHealthMonitor:
-    """Fires Apprise alerts when OS metrics exceed user-configured thresholds for a sustained duration."""
+    """Reports OS metrics that stay above their thresholds, and their return to normal."""
 
     CHECKS = {
         "cpu":      ("cpu_usage_percent", "CPU Usage",        "%", 1),
@@ -62,16 +87,17 @@ class SystemHealthMonitor:
         sustained_cycles: int = 3,
         sustained_seconds: float = 0.0,
         min_load_5m: Optional[float] = None,
+        notify_recovery: bool = True,
+        recovery_seconds: float = 60,
     ):
         self.thresholds = thresholds
         self.cooldown = cooldown_seconds
         self.sustained_cycles = max(1, sustained_cycles)
         self.sustained_seconds = sustained_seconds
         self.min_load_5m = min_load_5m
-        self._last_alert: Dict[str, float] = {}
-        self._breach_counts: Dict[str, int] = {}
-        self._breach_start: Dict[str, float] = {}
-        self._firing: set = set()
+        self.notify_recovery = notify_recovery
+        self.recovery_seconds = recovery_seconds
+        self._states: Dict[str, _MetricState] = {}
 
     def check(self, metrics: Dict[str, float], ap_obj: Any, metrics_str: str) -> None:
         if not ap_obj or not self.thresholds:
@@ -80,56 +106,86 @@ class SystemHealthMonitor:
         for key, threshold in self.thresholds.items():
             if key not in self.CHECKS:
                 continue
-            metrics_key, label, unit, precision = self.CHECKS[key]
-            value = metrics.get(metrics_key, 0.0)
+            value = metrics.get(self.CHECKS[key][0], 0.0)
+            state = self._states.setdefault(key, _MetricState())
+            self._check_breach(key, state, value, threshold, now, metrics, ap_obj, metrics_str)
+            self._check_recovery(key, state, value, threshold, now, ap_obj, metrics_str)
 
-            # Check if value exceeds configured threshold
-            is_breached = value >= threshold
+    def _check_breach(self, key: str, state: _MetricState, value: float, threshold: float,
+                      now: float, metrics: Dict[str, float], ap_obj: Any,
+                      metrics_str: str) -> None:
+        is_breached = value >= threshold
 
-            # Optional: correlate 5-minute Load Average with CPU to determine genuine system stress
-            if is_breached and key == "cpu" and self.min_load_5m is not None:
-                load_5m = metrics.get("load_5m", 0.0)
-                if load_5m < self.min_load_5m:
-                    is_breached = False
+        # Optional: correlate 5-minute Load Average with CPU to determine genuine system stress
+        if key == "cpu" and self.min_load_5m is not None:
+            is_breached = is_breached and metrics.get("load_5m", 0.0) >= self.min_load_5m
 
-            if is_breached:
-                # Track start time and consecutive breaches for debouncing
-                if self._breach_start.get(key) is None or self._breach_counts.get(key, 0) == 0:
-                    self._breach_start[key] = now
+        if not is_breached:
+            state.breach_count = 0
+            return
 
-                self._breach_counts[key] = self._breach_counts.get(key, 0) + 1
-                duration = now - self._breach_start[key]
+        if state.breach_count == 0:
+            state.breach_start = now
+        state.breach_count += 1
+        duration = now - state.breach_start
 
-                # Ensure metric stays breached for sustained window before alerting
-                cycles_met = self._breach_counts[key] >= self.sustained_cycles
-                seconds_met = duration >= self.sustained_seconds if self.sustained_seconds > 0 else True
+        # Ensure metric stays breached for sustained window before alerting
+        if state.breach_count < self.sustained_cycles or duration < self.sustained_seconds:
+            return
+        if state.last_alert is not None and now - state.last_alert < self.cooldown:
+            return
 
-                if cycles_met and seconds_met:
-                    if now - self._last_alert.get(key, 0.0) >= self.cooldown:
-                        self._last_alert[key] = now
-                        self._firing.add(key)
+        state.last_alert = now
+        if not state.firing:
+            state.firing = True
+            state.firing_since = state.breach_start
+            state.peak = value
 
-                        sustained_desc = f"{self._breach_counts[key]} cycles"
-                        if duration >= 1.0:
-                            sustained_desc += f" (~{duration:.0f}s)"
+        sustained_desc = f"{state.breach_count} cycles"
+        if duration >= 1.0:
+            sustained_desc += f" (~{duration:.0f}s)"
 
-                        extra_info: Dict[str, str] = {}
-                        if key == "cpu":
-                            extra_info["5m Load Average"] = f"{metrics.get('load_5m', 0.0):.2f}"
+        extra_info: Dict[str, str] = {}
+        if key == "cpu":
+            extra_info["5m Load Average"] = f"{metrics.get('load_5m', 0.0):.2f}"
 
-                        threading.Thread(
-                            target=self._send_alert,
-                            args=(
-                                ap_obj, label, value, threshold, unit, precision,
-                                metrics_str, None, sustained_desc, extra_info
-                            ),
-                            daemon=True,
-                        ).start()
-            else:
-                # Metric returned to normal: reset debounce tracking
-                self._breach_counts[key] = 0
-                self._breach_start[key] = None
-                self._firing.discard(key)
+        _, label, unit, precision = self.CHECKS[key]
+        threading.Thread(
+            target=self._send_alert,
+            args=(
+                ap_obj, label, value, threshold, unit, precision,
+                metrics_str, None, sustained_desc, extra_info
+            ),
+            daemon=True,
+        ).start()
+
+    def _check_recovery(self, key: str, state: _MetricState, value: float, threshold: float,
+                        now: float, ap_obj: Any, metrics_str: str) -> None:
+        """Report the end of an alert once the metric has stayed below its threshold."""
+        if not state.firing:
+            return
+        state.peak = max(state.peak, value)
+        # Compares the value alone: a high CPU below min_load_5m is not a recovery.
+        if value >= threshold:
+            state.normal_since = None
+            return
+        if state.normal_since is None:
+            state.normal_since = now
+        if now - state.normal_since < self.recovery_seconds:
+            return
+
+        duration = state.normal_since - state.firing_since
+        state.firing = False
+        state.normal_since = None
+        if not self.notify_recovery:
+            return
+        _, label, unit, precision = self.CHECKS[key]
+        threading.Thread(
+            target=self._send_recovery,
+            args=(ap_obj, label, value, threshold, unit, precision,
+                  metrics_str, state.peak, duration),
+            daemon=True,
+        ).start()
 
     @staticmethod
     def _send_alert(ap_obj: Any, label: str, value: float,
@@ -164,6 +220,33 @@ class SystemHealthMonitor:
             body = "\n".join(lines)
             ap_obj.notify(
                 title=f"⚠️ [{host}] NullGuard: High {label}",
+                body=body,
+                body_format=apprise.NotifyFormat.MARKDOWN,
+            )
+        except Exception:
+            pass
+
+    @staticmethod
+    def _send_recovery(ap_obj: Any, label: str, value: float,
+                       threshold: float, unit: str, precision: int,
+                       metrics_str: str, peak: float, duration: float) -> None:
+        try:
+            host = socket.gethostname()
+            body = "\n".join([
+                f"**System Health Recovery: {label}**\n",
+                f"- **Host:** {host}",
+                f"- **Metric:** {label}",
+                f"- **Current Value:** **{value:.{precision}f}{unit}**",
+                f"- **Threshold:** **{threshold:.{precision}f}{unit}**",
+                f"- **Peak Value:** **{peak:.{precision}f}{unit}**",
+                f"- **Lasted:** **{format_duration(duration)}**",
+                "- **Status:** Back to Normal",
+                "",
+                "**System Snapshot:**",
+                f"```text\n{metrics_str}\n```",
+            ])
+            ap_obj.notify(
+                title=f"✅ [{host}] NullGuard: {label} back to normal",
                 body=body,
                 body_format=apprise.NotifyFormat.MARKDOWN,
             )

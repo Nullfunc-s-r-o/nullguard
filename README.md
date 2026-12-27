@@ -186,6 +186,8 @@ health_alerts:
   sustained_cycles: 3       # Debounce: alert only if metric breaches threshold for N consecutive polls
   sustained_seconds: 0      # Optional: require breach to persist for N seconds (e.g. 120)
   min_load_5m: 1.0          # Optional: require 5m load average >= threshold for CPU alerts
+  notify_recovery: true     # Send a message when a metric that alerted is back to normal
+  recovery_seconds: 60      # Time the metric must stay below its threshold first
   thresholds:
     cpu: 85.0
     ram: 90.0
@@ -240,6 +242,8 @@ To eliminate false alarms caused by transient single-second spikes (such as a cr
 - **`sustained_seconds`**: Optional time window in seconds that the breach must persist.
 - **`min_load_5m`**: Optional 5-minute load average gate for CPU alerts to distinguish momentary single-thread bursts from true multi-core system exhaustion.
 - **Automatic Reset**: If the metric drops back below the threshold before the sustained criteria are met, the debounce counter and duration timer are instantly reset.
+- **`notify_recovery`**: After an alert, sends a message with the peak value and duration once the metric is back to normal (default: `true`). Nothing is sent for a breach that did not alert. A restart of the daemon clears this state.
+- **`recovery_seconds`**: How long the metric must stay below its threshold before that message is sent (default: `60`).
 
 ### LLM API Keys
 
