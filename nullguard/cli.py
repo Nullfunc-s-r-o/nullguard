@@ -116,7 +116,8 @@ def _launch_daemon(config_path: str, db_path: str) -> None:
     env["NULLGUARD_DB"]     = db_path
 
     subprocess.Popen(
-        [sys.executable, "-m", "nullguard._daemon_entry"],
+        # -P keeps a source checkout in the current directory from replacing the installed code.
+        [sys.executable, "-P", "-m", "nullguard._daemon_entry"],
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

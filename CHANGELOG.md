@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`nullguard update`**: installs the latest release. The daemon looks for a new release once a day and announces it once; set `updates.check: false` to turn this off.
 
 ### Fixed
+- `nullguard start` runs the installed version even when called from a source checkout.
 - Log lines that differ in an exit code or a server port are no longer merged as repeats of one line.
 - The default preset now raises an incident when a process is killed for lack of memory (kernel, cgroup, systemd and systemd-oomd messages), and `ignore` patterns cannot hide these lines.
 - Database writes from the daemon's threads are serialized on their shared connection.
