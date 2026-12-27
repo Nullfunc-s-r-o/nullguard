@@ -42,25 +42,20 @@ except ImportError:
     print("[NullGuard daemon] nullguard_core not found. Build the C++ extension first.")
     sys.exit(1)
 
-from nullguard.redact import redact
-from nullguard.shared import (
-    DEFAULT_CONFIG_PATH,
-    DEFAULT_DB_PATH,
-    LLMThrottle,
-    SystemHealthMonitor,
-    build_metrics_str,
-    compile_ignore,
-    filter_events,
-    get_log_hash,
+from nullguard.config import load_config
+from nullguard.database import (
+    get_last_position,
     init_db,
     insert_incident,
-    load_config,
-    log_patterns,
-    get_last_position,
     save_last_position,
     save_metrics_snapshot,
     update_incident_analysis,
 )
+from nullguard.health import SystemHealthMonitor, build_metrics_str
+from nullguard.paths import DEFAULT_CONFIG_PATH, DEFAULT_DB_PATH
+from nullguard.redact import redact
+from nullguard.rules import compile_ignore, filter_events, get_log_hash, log_patterns
+from nullguard.throttle import LLMThrottle
 
 
 # ── Incident Window ─────────────────────────────────────────────────────────
@@ -193,7 +188,7 @@ def run_daemon(
     """
     # PID Locking
     import fcntl
-    from nullguard.shared import PID_FILE
+    from nullguard.paths import PID_FILE
     
     pid_fd = open(PID_FILE, "w")
     try:

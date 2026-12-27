@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from nullguard.shared import DEFAULT_SMART_REGEX, compile_ignore, filter_events
+from nullguard.rules import DEFAULT_SMART_REGEX, compile_ignore, filter_events
 
 OOM_LINES = [
     "kernel: Out of memory: Killed process 812 (java) total-vm:8123456kB",

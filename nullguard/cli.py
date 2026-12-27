@@ -37,14 +37,9 @@ from rich.table import Table
 
 import yaml
 
-from nullguard.shared import (
-    DEFAULT_CONFIG_PATH,
-    DEFAULT_DB_PATH,
-    PID_FILE,
-    check_log_config,
-    init_db,
-    load_config,
-)
+from nullguard.config import check_log_config, load_config
+from nullguard.database import init_db
+from nullguard.paths import DEFAULT_CONFIG_PATH, DEFAULT_DB_PATH, PID_FILE
 
 app = typer.Typer(
     name="nullguard",

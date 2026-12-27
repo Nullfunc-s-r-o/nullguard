@@ -31,7 +31,8 @@ from textual.binding import Binding
 from textual.containers import Container
 from textual.widgets import Footer, Header, ListItem, ListView, Static
 
-from nullguard.shared import DEFAULT_DB_PATH, init_db
+from nullguard.database import init_db
+from nullguard.paths import DEFAULT_DB_PATH
 
 
 def format_numbered_logs(summary: str) -> Text:

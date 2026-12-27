@@ -3,10 +3,10 @@ import re
 
 import pytest
 
-from nullguard.shared import (
+from nullguard.config import check_log_config
+from nullguard.rules import (
     DEFAULT_IGNORE_PATTERNS,
     DEFAULT_SMART_REGEX,
-    check_log_config,
     compile_ignore,
     filter_events,
 )

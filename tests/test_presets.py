@@ -1,6 +1,7 @@
 import pytest
 
-from nullguard.shared import DEFAULT_SMART_REGEX, check_log_config, log_patterns
+from nullguard.config import check_log_config
+from nullguard.rules import DEFAULT_SMART_REGEX, log_patterns
 
 
 @pytest.mark.parametrize("log_cfg, expected", [

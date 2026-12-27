@@ -19,7 +19,7 @@ Invoked by `nullguard start` via subprocess.Popen; reads config from env.
 """
 import os
 from nullguard.daemon import run_daemon
-from nullguard.shared import DEFAULT_CONFIG_PATH, DEFAULT_DB_PATH
+from nullguard.paths import DEFAULT_CONFIG_PATH, DEFAULT_DB_PATH
 
 run_daemon(
     config_path=os.environ.get("NULLGUARD_CONFIG", DEFAULT_CONFIG_PATH),
