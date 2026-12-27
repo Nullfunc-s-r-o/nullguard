@@ -19,11 +19,11 @@ logs:
   # Use 'preset: default' for the smart universal regex.
   - path: "/var/log/syslog"
     preset: "default"
-    # Optional: with a preset, `regex` adds your own matches to the built-in rules.
-    # Without a preset, it replaces them.
-    # regex: '(?i)timeout'
-    # Optional: lines matching any of these Python regexes (case-sensitive) never raise an incident.
-    # Ignore patterns cannot hide known failures (e.g. "Failed to start", segfaults).
+    # `regex` and `ignore` take one regular expression or a list, in the same syntax.
+    # With a preset, `regex` adds your own matches to the built-in rules. Without one, it replaces them.
+    # regex:
+    #   - '(?i)timeout'
+    # Lines matching `ignore` never raise an incident, except known failures (e.g. "Failed to start").
     # ignore:
     #   - 'my-noisy\.service'
 

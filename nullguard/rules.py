@@ -50,45 +50,34 @@ PROTECTED_FAILURE_REGEX = re.compile(
 PRESETS = ("default",)
 
 
-def log_patterns(log_cfg: Dict[str, Any]) -> tuple[str, str]:
+def user_patterns(log_cfg: Dict[str, Any], key: str) -> list[str]:
+    """Return the `regex` or `ignore` patterns of one `logs` entry: one string or a list."""
+    value = log_cfg.get(key)
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _uses_builtin_rules(log_cfg: Dict[str, Any]) -> bool:
+    return log_cfg.get("preset") == "default" or not user_patterns(log_cfg, "regex")
+
+
+def log_patterns(log_cfg: Dict[str, Any]) -> list[str]:
     """
-    Return the watcher's main and extra pattern for one `logs` entry.
+    Return the patterns that raise an incident for one `logs` entry.
     With a preset, `regex` adds to the built-in rules; without one, it replaces them.
     """
-    custom = log_cfg.get("regex")
-    if log_cfg.get("preset") == "default":
-        return DEFAULT_SMART_REGEX, custom or ""
-    return (DEFAULT_SMART_REGEX if custom is None else custom), ""
+    builtin = [DEFAULT_SMART_REGEX] if _uses_builtin_rules(log_cfg) else []
+    return builtin + user_patterns(log_cfg, "regex")
 
 
 def compile_ignore(log_cfg: Dict[str, Any]) -> list[re.Pattern[str]]:
     """
-    Compile the ignore patterns for one `logs` entry of config.yaml.
-    Built-in patterns apply only when the entry uses the default regex;
-    the user's `ignore` patterns (a string or a list) are added to them.
+    Compile the ignore patterns for one `logs` entry. The user's patterns are added
+    to the built-in ones, which apply only together with the built-in rules.
     """
-    path = log_cfg.get("path")
-    user = log_cfg.get("ignore") or []
-    if isinstance(user, str):
-        user = [user]
-    if not isinstance(user, list):
-        raise ValueError(f"Invalid ignore setting for log {path}: expected a string or a list")
-    uses_default = log_cfg.get("preset") == "default" or "regex" not in log_cfg
-    builtin = list(DEFAULT_IGNORE_PATTERNS) if uses_default else []
-
-    compiled: list[re.Pattern[str]] = []
-    for pattern in builtin + user:
-        error = f"Invalid ignore pattern {pattern!r} for log {path}"
-        if not isinstance(pattern, str):
-            raise ValueError(f"{error}: it is not text. Put the pattern in single quotes")
-        try:
-            regex = re.compile(pattern)
-        except re.error as exc:
-            raise ValueError(f"{error}: {exc}") from exc
-        if regex.search(""):
-            raise ValueError(f"{error}: it matches an empty line, so it would hide every line")
-        compiled.append(regex)
-    return compiled
+    builtin = list(DEFAULT_IGNORE_PATTERNS) if _uses_builtin_rules(log_cfg) else []
+    return [re.compile(p) for p in builtin + user_patterns(log_cfg, "ignore")]
 
 
 def filter_events(events: list[str], ignore: list[re.Pattern[str]]) -> list[str]:

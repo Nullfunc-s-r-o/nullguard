@@ -18,7 +18,7 @@ def log(tmp_path):
 
 
 def test_rotation_keeps_lines_from_both_files(log):
-    watcher = core.LogWatcher(str(log), "error", 0)
+    watcher = core.LogWatcher(str(log), ["error"], 0)
     append(log, "error before rotation\n")
     os.rename(log, f"{log}.1")
     # Longer than the old file, so the size alone does not reveal the rotation.
@@ -27,13 +27,13 @@ def test_rotation_keeps_lines_from_both_files(log):
 
 
 def test_truncation_starts_over(log):
-    watcher = core.LogWatcher(str(log), "error", 0)
+    watcher = core.LogWatcher(str(log), ["error"], 0)
     log.write_text("error\n")
     assert watcher.poll() == ["error"]
 
 
 def test_partial_line_is_read_once_complete(log):
-    watcher = core.LogWatcher(str(log), "error", 0)
+    watcher = core.LogWatcher(str(log), ["error"], 0)
     append(log, "error half")
     assert watcher.poll() == []
     append(log, " done\n")

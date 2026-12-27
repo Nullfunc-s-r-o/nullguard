@@ -256,11 +256,10 @@ def run_daemon(
         path = log_cfg.get("path")
         if not path:
             continue
-        regex, extra_regex = log_patterns(log_cfg)
         if not os.path.exists(path):
             open(path, "a").close()
         pos = get_last_position(conn, path)
-        watcher = nullguard_core.LogWatcher(path, regex, pos, extra_regex)
+        watcher = nullguard_core.LogWatcher(path, log_patterns(log_cfg), pos)
         targets.append((path, watcher, compile_ignore(log_cfg)))
 
     active_incidents: Dict[str, IncidentWindow] = {}

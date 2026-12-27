@@ -38,6 +38,6 @@ def test_cpp_watcher_matches(tmp_path, line):
     core = pytest.importorskip("nullguard_core")
     log = tmp_path / "syslog"
     log.write_text("")
-    watcher = core.LogWatcher(str(log), DEFAULT_SMART_REGEX, 0)
+    watcher = core.LogWatcher(str(log), [DEFAULT_SMART_REGEX], 0)
     log.write_text(line + "\n")
     assert watcher.poll() == [line]

@@ -173,11 +173,11 @@ logs:
   # Use 'preset: default' for the smart universal regex.
   - path: "/var/log/syslog"
     preset: "default"
-    # Optional: with a preset, `regex` adds your own matches to the built-in rules.
-    # Without a preset, it replaces them.
-    # regex: '(?i)timeout'
-    # Optional: lines matching any of these Python regexes (case-sensitive) never raise an incident.
-    # Ignore patterns cannot hide known failures (e.g. "Failed to start", segfaults).
+    # `regex` and `ignore` take one regular expression or a list, in the same syntax.
+    # With a preset, `regex` adds your own matches to the built-in rules. Without one, it replaces them.
+    # regex:
+    #   - '(?i)timeout'
+    # Lines matching `ignore` never raise an incident, except known failures (e.g. "Failed to start").
     # ignore:
     #   - 'my-noisy\.service'
 
@@ -200,6 +200,8 @@ health_alerts:
     load_5m: 3.5
 ```
 
+`nullguard start` checks the whole file and stops at an unknown setting or a value it cannot use, naming the setting.
+
 ### Ignoring noisy log lines
 
 Each `logs` entry can list `ignore` patterns. A matching line never raises an incident.
@@ -213,9 +215,10 @@ logs:
       - '(?i)healthcheck timed out'
 ```
 
-- `ignore` takes one pattern or a list. Patterns use Python `re` syntax and are case-sensitive unless they start with `(?i)`. The `regex` setting is different: it uses C++ ECMAScript syntax.
+- `regex` and `ignore` follow the same rules: one regular expression or a list, case-sensitive unless it starts with `(?i)`. A plain word is a valid pattern; put a backslash before special characters such as `.`.
+- Lookbehind, named groups, POSIX classes such as `[[:alpha:]]` and other inline flags are not supported.
 - Write patterns in single quotes, so that YAML keeps backslashes as they are.
-- A pattern that matches an empty line, such as `.*`, is rejected by `nullguard start`.
+- An `ignore` pattern that matches an empty line, such as `.*`, is rejected by `nullguard start`.
 - With the default preset, the routine start and stop messages of Ubuntu's `update-notifier-download` service and timer are ignored automatically.
 
 #### Failures that cannot be ignored

@@ -37,7 +37,7 @@ from rich.table import Table
 
 import yaml
 
-from nullguard.config import check_log_config, load_config
+from nullguard.config import check_config, load_config
 from nullguard.database import init_db
 from nullguard.paths import DEFAULT_CONFIG_PATH, DEFAULT_DB_PATH, PID_FILE
 
@@ -190,7 +190,7 @@ def cmd_start(
 
     # The detached daemon has no terminal, so report config errors here.
     try:
-        check_log_config(load_config(config_path))
+        check_config(load_config(config_path))
     except (ValueError, yaml.YAMLError) as exc:
         hint = ""
         if isinstance(exc, yaml.YAMLError):

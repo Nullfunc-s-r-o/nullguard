@@ -14,6 +14,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "LogWatcher.h"
+#include <algorithm>
 #include <iostream>
 #include <string>
 
@@ -29,13 +30,12 @@ std::regex compileFilter(const std::string& pattern) {
 
 } // namespace
 
-LogWatcher::LogWatcher(const std::string& path, const std::string& pattern, long long initialPos,
-	const std::string& extraPattern)
-	: filePath(path), filterRegex(compileFilter(pattern)), hasExtraRegex(!extraPattern.empty()) {
-	if (hasExtraRegex) {
-		extraRegex = compileFilter(extraPattern);
+LogWatcher::LogWatcher(const std::string& path, const std::vector<std::string>& patterns, long long initialPos)
+	: filePath(path) {
+	for (const auto& pattern : patterns) {
+		filters.push_back(compileFilter(pattern));
 	}
-	
+
 	stat(filePath.c_str(), &fileId);
 	fileStream.open(filePath, std::ios::binary);
 
@@ -99,13 +99,17 @@ void LogWatcher::readLines(std::vector<std::string>& events, bool keepPartial) {
 	while (std::getline(fileStream, line)) {
 		// eof() here means the line has no newline yet.
 		if (fileStream.eof() && !keepPartial) break;
-		if (std::regex_search(line, filterRegex) ||
-			(hasExtraRegex && std::regex_search(line, extraRegex))) {
+		if (matches(line)) {
 			events.push_back(line);
 		}
 		if (!fileStream.eof()) lastReadPosition = fileStream.tellg();
 	}
 	fileStream.clear();
+}
+
+bool LogWatcher::matches(const std::string& line) const {
+	return std::any_of(filters.begin(), filters.end(),
+		[&line](const std::regex& filter) { return std::regex_search(line, filter); });
 }
 
 long long LogWatcher::get_position() const {

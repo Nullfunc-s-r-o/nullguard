@@ -29,11 +29,10 @@ PYBIND11_MODULE(nullguard_core, m) {
 	// py::class_ binds a C++ class or struct
 	py::class_<LogWatcher>(m, "LogWatcher")
 		// Bind the constructor and specify Python keyword arguments with py::arg()
-		.def(py::init<const std::string&, const std::string&, long long, const std::string&>(),
-			 py::arg("path"), py::arg("pattern"), py::arg("initialPos") = 0,
-			 py::arg("extraPattern") = "")
+		.def(py::init<const std::string&, const std::vector<std::string>&, long long>(),
+			 py::arg("path"), py::arg("patterns"), py::arg("initialPos") = 0)
 		// Bind member functions
-		.def("poll", &LogWatcher::poll, "Read the log file and return lines matching the regex")
+		.def("poll", &LogWatcher::poll, "Read the log file and return lines matching any of the patterns")
 		.def("get_position", &LogWatcher::get_position, "Get the current file read pointer position");
 
 	// Expose the SystemMonitor C++ class to Python

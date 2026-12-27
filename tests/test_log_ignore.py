@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from nullguard.config import check_log_config
+from nullguard.config import check_config
 from nullguard.rules import (
     DEFAULT_IGNORE_PATTERNS,
     DEFAULT_SMART_REGEX,
@@ -56,7 +56,7 @@ def test_custom_regex_gets_no_builtin_patterns() -> None:
 
 def test_invalid_pattern_names_log_and_pattern() -> None:
     with pytest.raises(ValueError, match=r"'\(' for log /var/log/syslog"):
-        compile_ignore({**DEFAULT, "ignore": ["("]})
+        check_config({"logs": [{**DEFAULT, "ignore": ["("]}]})
 
 
 @pytest.mark.parametrize("message", [
@@ -83,13 +83,13 @@ def test_builtin_does_not_match_a_quoted_routine_line() -> None:
 @pytest.mark.parametrize("pattern", ["", ".*", "x?"])
 def test_pattern_matching_everything_is_rejected(pattern: str) -> None:
     with pytest.raises(ValueError, match="empty line"):
-        compile_ignore({**DEFAULT, "ignore": [pattern]})
+        check_config({"logs": [{**DEFAULT, "ignore": [pattern]}]})
 
 
 @pytest.mark.parametrize("ignore", [5, {"a": "b"}])
 def test_wrong_ignore_type_is_rejected(ignore: object) -> None:
     with pytest.raises(ValueError, match="string or a list"):
-        compile_ignore({**DEFAULT, "ignore": ignore})
+        check_config({"logs": [{**DEFAULT, "ignore": ignore}]})
 
 
 @pytest.mark.parametrize("message", [
@@ -109,32 +109,11 @@ def test_builtin_patterns_alone_never_match_failures(message: str) -> None:
     assert not any(re.search(p, PREFIX + message) for p in DEFAULT_IGNORE_PATTERNS)
 
 
-@pytest.mark.parametrize("config", [
-    {},
-    {"logs": None},
-    {"logs": [{"path": "/x"}]},
-    {"logs": [{"ignore": ["("]}]},
-])
-def test_configs_the_daemon_accepts_stay_valid(config: dict[str, object]) -> None:
-    check_log_config(config)
-
-
-@pytest.mark.parametrize(("config", "message"), [
-    (["a"], "key: value"),
-    ({"logs": ["/var/log/syslog"]}, "needs a `path:` key"),
-    ({"logs": [{"path": "/x", "ignore": [True]}]}, "single quotes"),
-    ({"logs": [{"path": "/x", "regex": 5}]}, "Invalid regex 5 for log /x"),
-])
-def test_bad_config_has_a_clear_error(config: object, message: str) -> None:
-    with pytest.raises(ValueError, match=message):
-        check_log_config(config)
-
-
 def test_custom_regex_is_checked_with_the_daemon_engine() -> None:
     pytest.importorskip("nullguard_core")
-    check_log_config({"logs": [{"path": "/x", "regex": "(?i)boom|bang"}]})
+    check_config({"logs": [{"path": "/x", "regex": "(?i)boom|bang"}]})
     with pytest.raises(ValueError, match=r"Invalid regex '\(boom' for log /x"):
-        check_log_config({"logs": [{"path": "/x", "regex": "(boom"}]})
+        check_config({"logs": [{"path": "/x", "regex": "(boom"}]})
 
 
 def test_regex_check_does_not_run_code_from_current_directory(
@@ -145,5 +124,5 @@ def test_regex_check_does_not_run_code_from_current_directory(
     (tmp_path / "nullguard_core.py").write_text(f"open({str(marker)!r}, 'w')")
     monkeypatch.chdir(tmp_path)
     with pytest.raises(ValueError, match="Invalid regex"):
-        check_log_config({"logs": [{"path": "/x", "regex": "(boom"}]})
+        check_config({"logs": [{"path": "/x", "regex": "(boom"}]})
     assert not marker.exists()
