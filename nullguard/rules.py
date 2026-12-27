@@ -99,12 +99,23 @@ def filter_events(events: list[str], ignore: list[re.Pattern[str]]) -> list[str]
     ]
 
 
+# Numbers are dropped from a line before it is hashed, except those that tell failures
+# apart: exit codes, and ports of a host. Ports from 32768 up are left out, because
+# Linux gives them to clients and they differ on every connection.
+_NUMBERS_REGEX = re.compile(
+    r"(?P<keep>\b(?:status|code|errno|signal)[=:\s]+-?\d{1,3}\b"
+    r"|(?:\.[\w-]+|\blocalhost|[/@][\w-]+|\]):(?:[1-9]\d{0,3}|[12]\d{4}|3[01]\d{3})\b)"
+    r"|\b\d+\b", re.I
+)
+
+
 def get_log_hash(event: str) -> str:
     """SHA256 of a normalized log line — strips ephemeral data for deduplication."""
     s = re.sub(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?", "", event)
     s = re.sub(r"[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2}", "", s)
     s = re.sub(r"0x[a-fA-F0-9]+", "", s)
     s = re.sub(r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}", "", s)
-    s = re.sub(r"\b\d+\b", "", s)
+    s = re.sub(r"\b\d{1,2}:\d{2}:\d{2}\b", "", s)
+    s = _NUMBERS_REGEX.sub(lambda m: m["keep"] or "", s)
     s = re.sub(r"\s+", " ", s).strip()
     return hashlib.sha256(s.encode()).hexdigest()

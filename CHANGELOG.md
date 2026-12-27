@@ -14,8 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Per-log `ignore` setting**: lines matching any of the listed Python regexes no longer raise an incident. Known failure messages (such as `Failed to start`) are never ignored, and patterns that match an empty line are rejected.
 - **Secret masking**: common credential formats in log lines are replaced with `[REDACTED]` before they reach the LLM or alert channels.
 - **Config errors at startup**: `nullguard start` now reports YAML mistakes and invalid `regex` or `ignore` patterns, with the config file path, instead of failing without a reason.
+- **Cooldown for repeated log alerts**: the same log lines alert once per `log_alerts.cooldown_seconds` (default: 300). Repeats stay in the history, and the next alert states how many were suppressed.
 
 ### Fixed
+- Log lines that differ in an exit code or a server port are no longer merged as repeats of one line.
 - The default preset now raises an incident when a process is killed for lack of memory (kernel, cgroup, systemd and systemd-oomd messages), and `ignore` patterns cannot hide these lines.
 - Database writes from the daemon's threads are serialized on their shared connection.
 - Log lines are no longer lost when a log file is rotated by renaming, and a line that is still being written is read once it is complete.

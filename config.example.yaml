@@ -27,6 +27,9 @@ logs:
     # ignore:
     #   - 'my-noisy\.service'
 
+log_alerts:
+  cooldown_seconds: 300     # Repeats of an alerted log line send no new alert for this long (0 = off)
+
 health_alerts:
   cooldown_seconds: 300
   sustained_cycles: 3       # Debounce: alert only if metric breaches threshold for N consecutive polls

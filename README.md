@@ -181,6 +181,9 @@ logs:
     # ignore:
     #   - 'my-noisy\.service'
 
+log_alerts:
+  cooldown_seconds: 300     # Repeats of an alerted log line send no new alert for this long (0 = off)
+
 health_alerts:
   cooldown_seconds: 300
   sustained_cycles: 3       # Debounce: alert only if metric breaches threshold for N consecutive polls
@@ -234,6 +237,12 @@ A line containing any of these is kept even if an `ignore` pattern matches it (m
 **Why:** an `ignore` pattern that is broader than intended, such as `error` or a unit name, must not silence a real outage. The trade-off is that you cannot silence a unit that genuinely fails again and again.
 
 **Limits:** this list only protects lines from `ignore`. It does not add detection: a line must first match the log's `regex` or default preset. With the default preset, core dump messages that contain none of its keywords do not raise an incident. Other failures not listed here can still be hidden by a broad pattern.
+
+### Repeated Log Alerts
+
+After an alert, the same log lines send no further alert until `log_alerts.cooldown_seconds` has passed (default: `300`, `0` turns this off). The repeats are still recorded and shown in the dashboard, but are not sent to the LLM. The next alert states how many repeated lines were suppressed. An incident with at least one new line alerts at once.
+
+Lines count as the same if they come from the same file and differ only in timestamps, IDs and numbers. Exit codes (`status=203`, `code 1`, `errno`, `signal`) and ports of a host (`10.0.0.5:5432`) are compared, so a different code or port is a new failure. Ports from 32768 up are treated as client ports and ignored.
 
 ### System Health Alert Debouncing
 

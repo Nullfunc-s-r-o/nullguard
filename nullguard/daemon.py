@@ -55,7 +55,7 @@ from nullguard.health import SystemHealthMonitor, build_metrics_str
 from nullguard.paths import DEFAULT_CONFIG_PATH, DEFAULT_DB_PATH
 from nullguard.redact import redact
 from nullguard.rules import compile_ignore, filter_events, get_log_hash, log_patterns
-from nullguard.throttle import LLMThrottle
+from nullguard.throttle import LLMThrottle, LogAlertCooldown
 
 
 # ── Incident Window ─────────────────────────────────────────────────────────
@@ -76,13 +76,16 @@ class IncidentWindow:
 
 # ── Apprise helper ──────────────────────────────────────────────────────────
 def _dispatch_apprise(ap_obj: Any, path: str, summary: str,
-                      metrics: str, analysis: str, count: int) -> None:
+                      metrics: str, analysis: str, count: int,
+                      suppressed: int = 0) -> None:
     try:
         host = socket.gethostname()
         body = (
             f"**Incident Detected on {host}**\n\n"
             f"- **File:** {path}\n"
-            f"- **Events Count:** {count}\n\n"
+            f"- **Events Count:** {count}\n"
+            + (f"- **Repeats Suppressed Since Last Alert:** {suppressed}\n" if suppressed else "")
+            + "\n"
             f"**Logs:**\n"
             f"```text\n{summary}\n```\n\n"
             f"**Hardware Snapshot:**\n"
@@ -108,7 +111,12 @@ def _process_incident(
     ai_enabled: bool,
     ap_obj: Optional[Any],
     throttle: Optional[LLMThrottle],
+    suppressed: Optional[int] = 0,
 ) -> None:
+    """
+    Record an incident, analyze it and send its alert. `suppressed` is the result of
+    LogAlertCooldown.check(): None records the incident without analysis or alert.
+    """
     lines = []
     total = 0
     for data in incident.events.values():
@@ -122,20 +130,26 @@ def _process_incident(
     # Write incident row immediately — analysis will be updated in-place
     incident_id = insert_incident(conn, incident.path, summary, metrics_str, total)
 
+    if suppressed is None:
+        update_incident_analysis(conn, incident_id, "Alert suppressed: repeat within the cooldown.")
+        return
+
     # Determine if LLM call is allowed
     throttled = ai_enabled and throttle and not throttle.acquire()
     if throttled:
         analysis = "LLM throttled — rate limit active. Alert dispatched without RCA."
         update_incident_analysis(conn, incident_id, analysis)
         if ap_obj:
-            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total)
+            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total,
+                              suppressed)
         return
 
     if not ai_enabled:
         analysis = "AI Analysis Disabled."
         update_incident_analysis(conn, incident_id, analysis)
         if ap_obj:
-            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total)
+            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total,
+                              suppressed)
         return
 
     prompt = (
@@ -162,7 +176,8 @@ def _process_incident(
     finally:
         update_incident_analysis(conn, incident_id, analysis)
         if ap_obj:
-            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total)
+            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total,
+                              suppressed)
 
 
 # ── Docker helper ───────────────────────────────────────────────────────────
@@ -229,6 +244,9 @@ def run_daemon(
         recovery_seconds=float(health_cfg.get("recovery_seconds", 60)),
     )
 
+    log_alert_cfg = config.get("log_alerts") or {}
+    log_cooldown = LogAlertCooldown(float(log_alert_cfg.get("cooldown_seconds", 300)))
+
     conn = init_db(db_path)
     sys_monitor = nullguard_core.SystemMonitor()
 
@@ -283,9 +301,12 @@ def run_daemon(
             for path, inc in list(active_incidents.items()):
                 if current - inc.last_event_time >= 3.0 or current - inc.start_time >= 15.0:
                     del active_incidents[path]
+                    counts = {h: data["count"] for h, data in inc.events.items()}
+                    suppressed = log_cooldown.check(path, counts)
                     threading.Thread(
                         target=_process_incident,
-                        args=(conn, inc, metrics_str, ai_model, ai_enabled, ap_obj, throttle),
+                        args=(conn, inc, metrics_str, ai_model, ai_enabled, ap_obj, throttle,
+                              suppressed),
                         daemon=True,
                     ).start()
 
