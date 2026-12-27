@@ -23,6 +23,7 @@ Commands:
   nullguard ui       Open the Rich TUI (works with or without daemon).
   nullguard config   Edit config.yaml in $EDITOR, or run first-run wizard.
   nullguard status   Show daemon status and latest metrics.
+  nullguard update   Install the latest release.
 """
 import os
 import signal
@@ -38,6 +39,7 @@ from rich.table import Table
 
 import yaml
 
+from nullguard import __version__, updates
 from nullguard.config import check_config, load_config
 from nullguard.database import init_db
 from nullguard.paths import DEFAULT_CONFIG_PATH, DEFAULT_DB_PATH, PID_FILE
@@ -127,10 +129,19 @@ def _launch_daemon(config_path: str, db_path: str) -> None:
             console.print(f"[bold green]✓ NullGuard daemon started[/bold green]  (PID {_read_pid()})")
             console.print(f"  Watching: {config_path}  |  DB: {db_path}")
             console.print("  Run [bold]nullguard ui[/bold] to open the dashboard.")
+            _print_known_update(db_path)
             return
 
     console.print("[bold red]✗ Daemon failed to start.[/bold red] Check your config.")
     raise typer.Exit(1)
+
+
+def _print_known_update(db_path: str) -> None:
+    conn = init_db(db_path)
+    version = updates.known_update(conn)
+    conn.close()
+    if version:
+        console.print(f"  [yellow]Update available: {version}[/yellow] (run [bold]nullguard update[/bold])")
 
 
 def _stop_daemon(pid: int) -> None:
@@ -222,7 +233,6 @@ def _run_wizard(config_path: str) -> None:
 # ── Commands ─────────────────────────────────────────────────────────────────
 def version_callback(value: bool):
     if value:
-        from nullguard import __version__
         console.print(f"NullGuard version: [bold green]{__version__}[/bold green]")
         raise typer.Exit()
 
@@ -372,6 +382,9 @@ def cmd_status(
                     table.add_row("", line)
             count = conn.execute("SELECT COUNT(*) FROM incidents").fetchone()[0]
             table.add_row("Total incidents", str(count))
+            version = updates.known_update(conn)
+            if version:
+                table.add_row("Update", f"[yellow]{version} available[/yellow] (nullguard update)")
             conn.close()
         except Exception as exc:
             table.add_row("DB error", str(exc))
@@ -379,3 +392,42 @@ def cmd_status(
         table.add_row("Database", "[yellow]Not found — daemon has not run yet.[/yellow]")
 
     console.print(table)
+
+
+@app.command("update")
+def cmd_update(
+    check: bool = typer.Option(False, "--check", help="Only show whether there is a new version"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Install without asking"),
+):
+    """Install the latest release and restart the daemon if it is running."""
+    try:
+        latest = updates.fetch_latest_version()
+        if not updates.is_newer(latest):
+            console.print(f"[green]NullGuard {__version__} is up to date.[/green]")
+            return
+        console.print(f"New version: [bold green]{latest}[/bold green] (installed: {__version__})")
+        console.print(f"Changes: {updates.REPOSITORY_URL}/blob/v{latest}/CHANGELOG.md")
+        if check:
+            return
+        if not updates.can_self_update():
+            console.print(
+                "[yellow]This copy was not installed with install.sh.[/yellow] In Docker, rebuild "
+                "the image; in a source checkout, use git pull and install.sh."
+            )
+            raise typer.Exit(1)
+        if not yes and not Confirm.ask("Install it now?", default=True):
+            return
+        updates.install(latest)
+    except updates.UpdateError as exc:
+        console.print(f"{exc}", style="red", markup=False, soft_wrap=True)
+        raise typer.Exit(1) from exc
+
+    console.print(f"[bold green]✓ NullGuard {latest} installed[/bold green]")
+    if _daemon_alive():
+        # A new process, because this one still runs the old code.
+        result = subprocess.run([sys.executable, "-P", "-m", "nullguard.cli", "restart"])
+        raise typer.Exit(result.returncode)
+
+
+if __name__ == "__main__":
+    app()

@@ -27,6 +27,9 @@ logs:
     # ignore:
     #   - 'my-noisy\.service'
 
+updates:
+  check: true               # Look for a new release on GitHub once a day and announce it
+
 log_alerts:
   cooldown_seconds: 300     # Repeats of an alerted log line send no new alert for this long (0 = off)
 

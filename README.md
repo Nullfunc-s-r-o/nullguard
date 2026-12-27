@@ -127,6 +127,13 @@ NullGuard is managed globally via the `nullguard` command:
 | `nullguard ui`     | Opens the live Textual TUI dashboard (safely reads from SQLite WAL).       |
 | `nullguard config` | Opens `config.yaml` securely in your `$EDITOR` (or triggers setup wizard). |
 | `nullguard status` | Shows daemon up-time, lockfiles, and the latest hardware metrics snapshot. |
+| `nullguard update` | Installs the latest release and restarts the daemon if it is running. Use `--check` to only look, `--yes` to skip the question. |
+
+`start`, `restart` and `update` pass the environment of the current shell to the daemon, so LLM API keys must be set there. `update` restarts the daemon with the default config and database paths, or those in `NULLGUARD_CONFIG` and `NULLGUARD_DB`.
+
+### Updates
+
+Once a day the daemon reads the list of release tags from GitHub. A new release is announced once in your alert channels and shown by `nullguard start` and `nullguard status`; nothing is installed until you run `nullguard update`. The release is built first, so if the build fails, the installed version stays in place. Your config and database are kept. Set `updates.check: false` to turn the daily check off.
 
 ---
 
@@ -181,6 +188,9 @@ logs:
     # Lines matching `ignore` never raise an incident, except known failures (e.g. "Failed to start").
     # ignore:
     #   - 'my-noisy\.service'
+
+updates:
+  check: true               # Look for a new release on GitHub once a day and announce it
 
 log_alerts:
   cooldown_seconds: 300     # Repeats of an alerted log line send no new alert for this long (0 = off)

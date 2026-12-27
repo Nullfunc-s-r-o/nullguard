@@ -56,6 +56,7 @@ from nullguard.paths import DEFAULT_CONFIG_PATH, DEFAULT_DB_PATH
 from nullguard.redact import redact
 from nullguard.rules import compile_ignore, filter_events, get_log_hash, log_patterns
 from nullguard.throttle import LLMThrottle, LogAlertCooldown
+from nullguard.updates import UpdateChecker
 
 
 # ── Incident Window ─────────────────────────────────────────────────────────
@@ -248,6 +249,9 @@ def run_daemon(
     log_cooldown = LogAlertCooldown(float(log_alert_cfg.get("cooldown_seconds", 300)))
 
     conn = init_db(db_path)
+    update_checker = None
+    if (config.get("updates") or {}).get("check", True):
+        update_checker = UpdateChecker(conn, ap_obj)
     sys_monitor = nullguard_core.SystemMonitor()
 
     # Build log watchers
@@ -277,6 +281,8 @@ def run_daemon(
         now = time.time()
         if now >= next_poll:
             next_poll = now + 1.0
+            if update_checker:
+                update_checker.poll()
 
             # ── Metrics ──────────────────────────────────────────────────
             metrics = sys_monitor.get_metrics()

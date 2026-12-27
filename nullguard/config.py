@@ -187,6 +187,7 @@ _SCHEMA: Dict[str, Callable[[str, Any], None]] = {
     "alerting": _section({"enabled": _flag, "urls": _text_list}),
     "logs": _logs,
     "log_alerts": _section({"cooldown_seconds": _number}),
+    "updates": _section({"check": _flag}),
     "health_alerts": _section({
         "cooldown_seconds": _number,
         "sustained_cycles": _number,

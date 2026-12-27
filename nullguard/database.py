@@ -19,7 +19,7 @@ nullguard/database.py — SQLite state shared by the daemon (writer) and the TUI
 import sqlite3
 import threading
 import time
-from typing import Dict
+from typing import Dict, Optional
 
 from nullguard.paths import DEFAULT_DB_PATH
 
@@ -49,6 +49,10 @@ def init_db(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
             analysis    TEXT    NOT NULL DEFAULT '⏳ Analyzing...',
             event_count INTEGER NOT NULL DEFAULT 1
         );
+        CREATE TABLE IF NOT EXISTS app_state (
+            key   TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS metrics_snapshot (
             id              INTEGER PRIMARY KEY CHECK (id = 1),
             ts              REAL,
@@ -69,6 +73,22 @@ def init_db(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     """)
     conn.commit()
     return conn
+
+
+def get_state(conn: sqlite3.Connection, key: str) -> Optional[str]:
+    with _db_lock:
+        row = conn.execute("SELECT value FROM app_state WHERE key=?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def set_state(conn: sqlite3.Connection, key: str, value: str) -> None:
+    with _db_lock:
+        conn.execute(
+            "INSERT INTO app_state (key, value) VALUES (?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+        conn.commit()
 
 
 def get_last_position(conn: sqlite3.Connection, path: str) -> int:
