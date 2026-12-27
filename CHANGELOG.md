@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Config check at startup**: `nullguard start` reports YAML mistakes, unknown settings, wrong values and invalid patterns, and names the file and the setting. A config with a misspelled key, which was silently ignored before, now has to be corrected, and so does a health threshold of 0, which alerted all the time.
 - `regex` takes a list, like `ignore`. Both use one syntax: a pattern has to be valid in Python and in C++.
 - **Cooldown for repeated log alerts**: the same log lines alert once per `log_alerts.cooldown_seconds` (default: 300). Repeats stay in the history, and the next alert states how many were suppressed.
+- **`nullguard restart`**: checks the config first, so that a mistake in it does not stop a running daemon.
 
 ### Fixed
 - Log lines that differ in an exit code or a server port are no longer merged as repeats of one line.

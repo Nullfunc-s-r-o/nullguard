@@ -19,6 +19,7 @@ nullguard/cli.py — Typer-based command-line interface.
 Commands:
   nullguard start    Start the monitoring daemon in the background.
   nullguard stop     Stop the running daemon.
+  nullguard restart  Check the config and restart the daemon.
   nullguard ui       Open the Rich TUI (works with or without daemon).
   nullguard config   Edit config.yaml in $EDITOR, or run first-run wizard.
   nullguard status   Show daemon status and latest metrics.
@@ -89,6 +90,72 @@ def _resolve_paths(
         config or os.environ.get("NULLGUARD_CONFIG", DEFAULT_CONFIG_PATH),
         db     or os.environ.get("NULLGUARD_DB",     DEFAULT_DB_PATH),
     )
+
+
+def _check_config_or_exit(config_path: str) -> None:
+    """The detached daemon has no terminal, so config errors are reported here."""
+    try:
+        check_config(load_config(config_path))
+    except (ValueError, yaml.YAMLError) as exc:
+        hint = ""
+        if isinstance(exc, yaml.YAMLError):
+            hint = "\nTip: write regex patterns in single quotes, e.g. 'my\\.service'."
+        console.print(
+            f"Config error in {config_path}: {exc}{hint}\nEdit that file, then run the command again.",
+            style="red", markup=False, soft_wrap=True,
+        )
+        raise typer.Exit(1) from exc
+
+
+def _launch_daemon(config_path: str, db_path: str) -> None:
+    """Start the daemon in a detached child process and wait until it runs."""
+    env = os.environ.copy()
+    env["NULLGUARD_CONFIG"] = config_path
+    env["NULLGUARD_DB"]     = db_path
+
+    subprocess.Popen(
+        [sys.executable, "-m", "nullguard._daemon_entry"],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+    for _ in range(25):
+        time.sleep(0.2)
+        if _daemon_alive():
+            console.print(f"[bold green]✓ NullGuard daemon started[/bold green]  (PID {_read_pid()})")
+            console.print(f"  Watching: {config_path}  |  DB: {db_path}")
+            console.print("  Run [bold]nullguard ui[/bold] to open the dashboard.")
+            return
+
+    console.print("[bold red]✗ Daemon failed to start.[/bold red] Check your config.")
+    raise typer.Exit(1)
+
+
+def _stop_daemon(pid: int) -> None:
+    try:
+        os.kill(pid, signal.SIGTERM)
+        if not _wait_until_stopped():
+            os.kill(pid, signal.SIGKILL)
+            _wait_until_stopped()
+
+        try:
+            os.remove(PID_FILE)
+        except FileNotFoundError:
+            pass
+        console.print(f"[bold green]✓ Daemon stopped[/bold green]  (was PID {pid})")
+    except Exception as exc:
+        console.print(f"[red]Failed to stop daemon: {exc}[/red]")
+        raise typer.Exit(1)
+
+
+def _wait_until_stopped() -> bool:
+    for _ in range(30):
+        time.sleep(0.2)
+        if not _daemon_alive():
+            return True
+    return False
 
 
 # ── First-run wizard ─────────────────────────────────────────────────────────
@@ -188,18 +255,7 @@ def cmd_start(
         console.print(f"[yellow]Daemon is already running (PID {_read_pid()}).[/yellow]")
         raise typer.Exit()
 
-    # The detached daemon has no terminal, so report config errors here.
-    try:
-        check_config(load_config(config_path))
-    except (ValueError, yaml.YAMLError) as exc:
-        hint = ""
-        if isinstance(exc, yaml.YAMLError):
-            hint = "\nTip: write regex patterns in single quotes, e.g. 'my\\.service'."
-        console.print(
-            f"Config error in {config_path}: {exc}{hint}\nEdit that file, then run nullguard start again.",
-            style="red", markup=False, soft_wrap=True,
-        )
-        raise typer.Exit(1) from exc
+    _check_config_or_exit(config_path)
 
     if foreground:
         console.print("[green]Starting NullGuard daemon in foreground...[/green]")
@@ -209,29 +265,7 @@ def cmd_start(
         run_daemon(config_path, db_path)
         return
 
-    # Detach: launch a child process
-    env = os.environ.copy()
-    env["NULLGUARD_CONFIG"] = config_path
-    env["NULLGUARD_DB"]     = db_path
-
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "nullguard._daemon_entry"],
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-
-    for _ in range(25):
-        time.sleep(0.2)
-        if _daemon_alive():
-            console.print(f"[bold green]✓ NullGuard daemon started[/bold green]  (PID {_read_pid()})")
-            console.print(f"  Watching: {config_path}  |  DB: {db_path}")
-            console.print("  Run [bold]nullguard ui[/bold] to open the dashboard.")
-            return
-            
-    console.print("[bold red]✗ Daemon failed to start.[/bold red] Check your config.")
-    raise typer.Exit(1)
+    _launch_daemon(config_path, db_path)
 
 
 @app.command("stop")
@@ -246,23 +280,21 @@ def cmd_stop():
             pass
         raise typer.Exit()
 
-    try:
-        os.kill(pid, signal.SIGTERM)
-        for _ in range(30):
-            time.sleep(0.2)
-            if not _daemon_alive():
-                break
-        else:
-            os.kill(pid, signal.SIGKILL)
+    _stop_daemon(pid)
 
-        try:
-            os.remove(PID_FILE)
-        except FileNotFoundError:
-            pass
-        console.print(f"[bold green]✓ Daemon stopped[/bold green]  (was PID {pid})")
-    except Exception as exc:
-        console.print(f"[red]Failed to stop daemon: {exc}[/red]")
-        raise typer.Exit(1)
+
+@app.command("restart")
+def cmd_restart(
+    config: Optional[str] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+    db:     Optional[str] = typer.Option(None, "--db",           help="Path to SQLite database"),
+):
+    """Check the config, then restart the daemon (or start it if it is not running)."""
+    config_path, db_path = _resolve_paths(config, db)
+    # Checked first: with a broken config, the running daemon must keep running.
+    _check_config_or_exit(config_path)
+    if _daemon_alive():
+        _stop_daemon(_read_pid())
+    _launch_daemon(config_path, db_path)
 
 
 @app.command("ui")

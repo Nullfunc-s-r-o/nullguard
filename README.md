@@ -123,6 +123,7 @@ NullGuard is managed globally via the `nullguard` command:
 | ------------------ | -------------------------------------------------------------------------- |
 | `nullguard start`  | Starts the monitoring daemon invisibly in the background.                  |
 | `nullguard stop`   | Gracefully shuts down the background daemon.                               |
+| `nullguard restart` | Checks the config, then restarts the daemon. With a config error, the running daemon is left alone. |
 | `nullguard ui`     | Opens the live Textual TUI dashboard (safely reads from SQLite WAL).       |
 | `nullguard config` | Opens `config.yaml` securely in your `$EDITOR` (or triggers setup wizard). |
 | `nullguard status` | Shows daemon up-time, lockfiles, and the latest hardware metrics snapshot. |
