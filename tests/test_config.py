@@ -30,6 +30,7 @@ def test_empty_file_and_empty_sections_mean_defaults(tmp_path):
     (["a"], "key: value"),
     ({"log_alert": {}}, "unknown setting `log_alert` in the config; did you mean `log_alerts`"),
     ({"health_alerts": {"thresholds": {"cpuu": 1}}}, "`cpuu` in health_alerts.thresholds"),
+    ({"health_alerts": {"thresholds": {"cpu": 0}}}, "`health_alerts.thresholds.cpu` must be above 0"),
     ({"health_alerts": {"cooldown_seconds": "5m"}}, "`health_alerts.cooldown_seconds` must be a"),
     ({"health_alerts": {"recovery_seconds": -1}}, "must be a number, 0 or more, got -1"),
     ({"health_alerts": {"notify_recovery": "false"}}, "must be true or false"),

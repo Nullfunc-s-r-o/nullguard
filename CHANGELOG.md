@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Own matches on top of a preset**: `regex` next to `preset: "default"` now adds to the built-in rules. It used to be ignored, so such a config may raise more incidents, and an invalid `regex` there now stops `nullguard start`.
 - **Per-log `ignore` setting**: lines matching any of the listed patterns no longer raise an incident. Known failure messages (such as `Failed to start`) are never ignored, and patterns that match an empty line are rejected.
 - **Secret masking**: common credential formats in log lines are replaced with `[REDACTED]` before they reach the LLM or alert channels.
-- **Config check at startup**: `nullguard start` reports YAML mistakes, unknown settings, wrong values and invalid patterns, and names the file and the setting. A config with a misspelled key, which was silently ignored before, now has to be corrected.
+- **Config check at startup**: `nullguard start` reports YAML mistakes, unknown settings, wrong values and invalid patterns, and names the file and the setting. A config with a misspelled key, which was silently ignored before, now has to be corrected, and so does a health threshold of 0, which alerted all the time.
 - `regex` takes a list, like `ignore`. Both use one syntax: a pattern has to be valid in Python and in C++.
 - **Cooldown for repeated log alerts**: the same log lines alert once per `log_alerts.cooldown_seconds` (default: 300). Repeats stay in the history, and the next alert states how many were suppressed.
 

@@ -67,6 +67,15 @@ def _number(name: str, value: Any) -> None:
         raise ValueError(f"`{name}` must be a number, 0 or more, got {value!r}")
 
 
+def _threshold(name: str, value: Any) -> None:
+    _number(name, value)
+    if value == 0:
+        raise ValueError(
+            f"`{name}` must be above 0, because 0 alerts all the time; "
+            "remove the line to turn this alert off"
+        )
+
+
 def _text_list(name: str, value: Any) -> None:
     if not isinstance(value, list):
         raise ValueError(f"`{name}` must be a list, got {value!r}")
@@ -185,7 +194,7 @@ _SCHEMA: Dict[str, Callable[[str, Any], None]] = {
         "min_load_5m": _number,
         "notify_recovery": _flag,
         "recovery_seconds": _number,
-        "thresholds": _section(dict.fromkeys(SystemHealthMonitor.CHECKS, _number)),
+        "thresholds": _section(dict.fromkeys(SystemHealthMonitor.CHECKS, _threshold)),
     }),
 }
 

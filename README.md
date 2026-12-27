@@ -250,6 +250,7 @@ Lines count as the same if they come from the same file and differ only in times
 ### System Health Alert Debouncing
 
 To eliminate false alarms caused by transient single-second spikes (such as a cron job or compiler burst), NullGuard includes an alert debouncing engine:
+- **`thresholds`**: One limit per metric, above 0. Remove a line to turn that alert off.
 - **`sustained_cycles`**: Requires the metric to continuously breach the configured threshold for $N$ consecutive polling cycles (default: `3`) before triggering an alert.
 - **`sustained_seconds`**: Optional time window in seconds that the breach must persist.
 - **`min_load_5m`**: Optional 5-minute load average gate for CPU alerts to distinguish momentary single-thread bursts from true multi-core system exhaustion.
