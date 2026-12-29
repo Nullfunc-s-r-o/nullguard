@@ -64,7 +64,9 @@ def _text(name: str, value: Any) -> None:
 
 def _number(name: str, value: Any) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not value >= 0:
-        raise ValueError(f"`{name}` must be a number, 0 or more, got {value!r}")
+        is_comma = isinstance(value, str) and re.fullmatch(r"\d+,\d+", value)
+        hint = f"; write it with a dot: {value.replace(',', '.')}" if is_comma else ""
+        raise ValueError(f"`{name}` must be a number, 0 or more, got {value!r}{hint}")
 
 
 def _threshold(name: str, value: Any) -> None:
