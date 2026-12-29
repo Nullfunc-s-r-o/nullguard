@@ -16,13 +16,16 @@
 """
 nullguard/health.py — OS metric formatting and threshold alerts.
 """
+import json
 import socket
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass
 from typing import Dict, Optional
 
 from nullguard.alerts import Notifier
+from nullguard.database import get_state, set_state
 
 
 def build_metrics_str(metrics: Dict[str, float], docker_run: int, docker_total: int) -> str:
@@ -89,6 +92,7 @@ class SystemHealthMonitor:
         min_load_5m: Optional[float] = None,
         notify_recovery: bool = True,
         recovery_seconds: float = 60,
+        conn: Optional[sqlite3.Connection] = None,
     ):
         self.thresholds = thresholds
         self.cooldown = cooldown_seconds
@@ -97,7 +101,43 @@ class SystemHealthMonitor:
         self.min_load_5m = min_load_5m
         self.notify_recovery = notify_recovery
         self.recovery_seconds = recovery_seconds
-        self._states: Dict[str, _MetricState] = {}
+        self._conn = conn
+        self._saved = "{}"
+        self._states = self._load_states()
+
+    def _load_states(self) -> Dict[str, _MetricState]:
+        """Restore open alerts and cooldowns, so that they survive a restart."""
+        if self._conn is None:
+            return {}
+        self._saved = get_state(self._conn, "health_alerts") or "{}"
+        states = {}
+        for key, saved in json.loads(self._saved).items():
+            if key not in self.thresholds:
+                continue
+            state = _MetricState(
+                firing=saved["firing"], firing_since=saved["firing_since"], peak=saved["peak"])
+            # With a new threshold, a breach is news and does not wait for the old cooldown.
+            if saved["threshold"] == self.thresholds[key]:
+                state.last_alert = saved["last_alert"]
+            states[key] = state
+        return states
+
+    def _save_states(self) -> None:
+        if self._conn is None:
+            return
+        current = json.dumps({
+            key: {
+                "threshold": self.thresholds[key],
+                "last_alert": state.last_alert,
+                "firing": state.firing,
+                "firing_since": state.firing_since,
+                "peak": state.peak,
+            }
+            for key, state in self._states.items() if state.firing or state.last_alert is not None
+        })
+        if current != self._saved:
+            set_state(self._conn, "health_alerts", current)
+            self._saved = current
 
     def check(self, metrics: Dict[str, float], notifier: Optional[Notifier], metrics_str: str) -> None:
         if not notifier or not self.thresholds:
@@ -110,6 +150,7 @@ class SystemHealthMonitor:
             state = self._states.setdefault(key, _MetricState())
             self._check_breach(key, state, value, threshold, now, metrics, notifier, metrics_str)
             self._check_recovery(key, state, value, threshold, now, notifier, metrics_str)
+        self._save_states()
 
     def _check_breach(self, key: str, state: _MetricState, value: float, threshold: float,
                       now: float, metrics: Dict[str, float], notifier: Notifier,

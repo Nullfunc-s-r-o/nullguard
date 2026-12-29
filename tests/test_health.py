@@ -1,6 +1,7 @@
 import pytest
 
 from nullguard import health
+from nullguard.database import init_db
 from nullguard.health import SystemHealthMonitor, format_duration
 
 
@@ -26,9 +27,10 @@ def run(monkeypatch):
     monkeypatch.setattr(health.time, "time", lambda: clock[0])
     monkeypatch.setattr(health.threading, "Thread", InlineThread)
 
-    def _run(values, load_5m=5.0, **options):
+    def _run(values, load_5m=5.0, thresholds=None, **options):
         ap = FakeNotifier()
-        monitor = SystemHealthMonitor({"cpu": 85.0}, **{"recovery_seconds": 10, **options})
+        monitor = SystemHealthMonitor(
+            thresholds or {"cpu": 85.0}, **{"recovery_seconds": 10, **options})
         for value in values:
             monitor.check({"cpu_usage_percent": value, "load_5m": load_5m}, ap, "snapshot")
             clock[0] += 1
@@ -72,6 +74,33 @@ def test_high_cpu_under_the_load_gate_is_not_a_recovery(monkeypatch, run):
 
 def test_alert_repeats_after_the_cooldown(run):
     assert kinds(run([90] * 25, cooldown_seconds=10)) == ["alert"] * 3
+
+
+@pytest.fixture
+def conn(tmp_path):
+    connection = init_db(str(tmp_path / "state.db"))
+    yield connection
+    connection.close()
+
+
+def test_open_alert_survives_a_restart(run, conn):
+    assert kinds(run([90, 90, 90, 97.4], conn=conn)) == ["alert"]
+    # The cooldown survives too: the breach that is already known alerts no second time.
+    assert run([90] * 5, conn=conn) == []
+    sent = run([20] * 30, conn=conn)
+    assert kinds(sent) == ["recovery"]
+    assert "97.4%" in sent[0][1]
+    assert run([20] * 30, conn=conn) == []
+
+
+def test_new_threshold_alerts_at_once_after_a_restart(run, conn):
+    assert kinds(run([90] * 4, conn=conn)) == ["alert"]
+    assert kinds(run([50] * 4, thresholds={"cpu": 40.0}, conn=conn)) == ["alert"]
+
+
+def test_removed_metric_is_forgotten(run, conn):
+    run([90] * 4, conn=conn)
+    assert run([20] * 30, thresholds={"ram": 90.0}, conn=conn) == []
 
 
 @pytest.mark.parametrize("seconds, text", [

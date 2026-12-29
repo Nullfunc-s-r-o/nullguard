@@ -219,6 +219,12 @@ def run_daemon(
         burst=int(ai_cfg.get("throttle_burst", 3)),
     )
 
+    log_alert_cfg = config.get("log_alerts") or {}
+    log_cooldown = LogAlertCooldown(float(log_alert_cfg.get("cooldown_seconds", 300)))
+
+    conn = init_db(db_path)
+    notifier = Notifier.from_config(config, conn)
+
     health_cfg = config.get("health_alerts", {})
     health_monitor = SystemHealthMonitor(
         thresholds={k: float(v) for k, v in health_cfg.get("thresholds", {}).items()},
@@ -228,13 +234,9 @@ def run_daemon(
         min_load_5m=float(health_cfg["min_load_5m"]) if "min_load_5m" in health_cfg else None,
         notify_recovery=bool(health_cfg.get("notify_recovery", True)),
         recovery_seconds=float(health_cfg.get("recovery_seconds", 60)),
+        conn=conn,
     )
 
-    log_alert_cfg = config.get("log_alerts") or {}
-    log_cooldown = LogAlertCooldown(float(log_alert_cfg.get("cooldown_seconds", 300)))
-
-    conn = init_db(db_path)
-    notifier = Notifier.from_config(config, conn)
     update_checker = None
     if (config.get("updates") or {}).get("check", True):
         update_checker = UpdateChecker(conn, notifier)

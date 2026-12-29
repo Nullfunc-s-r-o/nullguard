@@ -267,7 +267,7 @@ To eliminate false alarms caused by transient single-second spikes (such as a cr
 - **`sustained_seconds`**: Optional time window in seconds that the breach must persist.
 - **`min_load_5m`**: Optional 5-minute load average gate for CPU alerts to distinguish momentary single-thread bursts from true multi-core system exhaustion.
 - **Automatic Reset**: If the metric drops back below the threshold before the sustained criteria are met, the debounce counter and duration timer are instantly reset.
-- **`notify_recovery`**: After an alert, sends a message with the peak value and duration once the metric is back to normal (default: `true`). Nothing is sent for a breach that did not alert. A restart of the daemon clears this state.
+- **`notify_recovery`**: After an alert, sends a message with the peak value and duration once the metric is back to normal (default: `true`). Nothing is sent for a breach that did not alert. An open alert survives a restart of the daemon; the time it was stopped counts into the duration.
 - **`recovery_seconds`**: How long the metric must stay below its threshold before that message is sent (default: `60`).
 
 ### LLM API Keys
