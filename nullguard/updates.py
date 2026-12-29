@@ -30,9 +30,8 @@ import time
 import urllib.request
 from typing import Any, Optional
 
-import apprise
-
 from nullguard import __version__
+from nullguard.alerts import Notifier
 from nullguard.database import get_state, set_state
 from nullguard.paths import NULLGUARD_DIR
 
@@ -108,9 +107,9 @@ class UpdateChecker:
 
     INTERVAL = 24 * 3600
 
-    def __init__(self, conn: sqlite3.Connection, ap_obj: Any):
+    def __init__(self, conn: sqlite3.Connection, notifier: Optional[Notifier]):
         self._conn = conn
-        self._ap_obj = ap_obj
+        self._notifier = notifier
         # Kept in the database, so that a restart does not check again.
         self._last_check = float(get_state(conn, "update_checked_at") or 0)
 
@@ -129,7 +128,7 @@ class UpdateChecker:
             return
         set_state(self._conn, "update_checked_at", str(time.time()))
         set_state(self._conn, "latest_version", latest)
-        if not self._ap_obj or not is_newer(latest):
+        if not self._notifier or not is_newer(latest):
             return
         if get_state(self._conn, "announced_version") != latest and self._announce(latest):
             set_state(self._conn, "announced_version", latest)
@@ -138,7 +137,7 @@ class UpdateChecker:
         host = socket.gethostname()
         action = "Run `nullguard update` to install it." if can_self_update() \
             else "Rebuild the Docker image or your own installation to get it."
-        return bool(self._ap_obj.notify(
+        error = self._notifier.send(
             title=f"⬆️ [{host}] NullGuard {latest} is available",
             body=(
                 f"- **Host:** {host}\n"
@@ -147,5 +146,5 @@ class UpdateChecker:
                 f"{action}\n\n"
                 f"{REPOSITORY_URL}/blob/v{latest}/CHANGELOG.md"
             ),
-            body_format=apprise.NotifyFormat.MARKDOWN,
-        ))
+        )
+        return error is None

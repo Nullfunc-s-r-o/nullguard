@@ -9,14 +9,14 @@ from nullguard.database import get_state, init_db
 from nullguard.updates import UpdateChecker, UpdateError, fetch_latest_version, is_newer
 
 
-class FakeApprise:
+class FakeNotifier:
     def __init__(self, delivered=True):
         self.delivered = delivered
         self.titles = []
 
-    def notify(self, title, body, body_format):
+    def send(self, title, body):
         self.titles.append(title)
-        return self.delivered
+        return None if self.delivered else "no network"
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def test_lookup_errors_are_reported(github, monkeypatch):
 
 
 def test_each_release_is_announced_once(github, conn):
-    ap = FakeApprise()
+    ap = FakeNotifier()
     github("v99.0.0")
     UpdateChecker(conn, ap).check()
     UpdateChecker(conn, ap).check()
@@ -73,12 +73,12 @@ def test_each_release_is_announced_once(github, conn):
 
 def test_undelivered_announcement_is_retried(github, conn):
     github("v99.0.0")
-    UpdateChecker(conn, FakeApprise(delivered=False)).check()
+    UpdateChecker(conn, FakeNotifier(delivered=False)).check()
     assert get_state(conn, "announced_version") is None
 
 
 def test_no_announcement_when_up_to_date(github, conn):
-    ap = FakeApprise()
+    ap = FakeNotifier()
     github("v" + updates.__version__)
     UpdateChecker(conn, ap).check()
     assert ap.titles == []

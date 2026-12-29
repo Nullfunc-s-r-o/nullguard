@@ -24,9 +24,12 @@ Commands:
   nullguard config   Edit config.yaml in $EDITOR, or run first-run wizard.
   nullguard status   Show daemon status and latest metrics.
   nullguard update   Install the latest release.
+  nullguard test-alert  Send a test message to the alert channels.
 """
 import os
 import signal
+import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -34,14 +37,17 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
 import yaml
 
 from nullguard import __version__, updates
+from nullguard.alerts import Notifier, last_alert
 from nullguard.config import check_config, load_config
 from nullguard.database import init_db
+from nullguard.health import format_duration
 from nullguard.paths import DEFAULT_CONFIG_PATH, DEFAULT_DB_PATH, PID_FILE
 
 app = typer.Typer(
@@ -170,6 +176,16 @@ def _wait_until_stopped() -> bool:
     return False
 
 
+def _send_test_alert(notifier: Notifier) -> bool:
+    host = socket.gethostname()
+    error = notifier.send(f"[{host}] NullGuard test alert", f"Alerts from **{host}** will arrive here.")
+    if error:
+        console.print(f"✗ Test alert failed: {error}", style="red", markup=False, soft_wrap=True)
+        return False
+    console.print("[bold green]✓ Test alert delivered.[/bold green]")
+    return True
+
+
 # ── First-run wizard ─────────────────────────────────────────────────────────
 def _run_wizard(config_path: str) -> None:
     console.print("\n[bold cyan]Welcome to NullGuard First-Run Setup![/bold cyan]")
@@ -210,22 +226,9 @@ def _run_wizard(config_path: str) -> None:
     with open(config_path, "w") as f:
         yaml.dump(cfg, f, sort_keys=False)
 
-    # Fire a test alert if URLs were configured
     if urls:
-        try:
-            import apprise
-            ap = apprise.Apprise()
-            for u in urls:
-                ap.add(u)
-            console.print("\n[cyan]Sending test alert to configured channels...[/cyan]")
-            ap.notify(
-                title="NullGuard Setup Complete",
-                body="**NullGuard installed.** You will receive incident alerts here.",
-                body_format=apprise.NotifyFormat.MARKDOWN,
-            )
-            console.print("[bold green]Test alert dispatched![/bold green]")
-        except Exception as exc:
-            console.print(f"[yellow]Could not send test alert: {exc}[/yellow]")
+        console.print("\n[cyan]Sending test alert to configured channels...[/cyan]")
+        _send_test_alert(Notifier(urls))
 
     console.print(f"\n[bold green]Configuration saved to {config_path}[/bold green]\n")
     time.sleep(0.8)
@@ -352,6 +355,17 @@ def cmd_config(
         console.print("[yellow]Or install an editor: sudo apt install -y nano[/yellow]")
 
 
+def _describe_last_alert(conn: sqlite3.Connection) -> str:
+    sent = last_alert(conn)
+    if sent is None:
+        return "None sent yet (try nullguard test-alert)"
+    when, error = sent
+    age = format_duration(max(0, time.time() - when))
+    if error:
+        return f"[bold red]Failed[/bold red] {age} ago: {escape(error)}"
+    return f"[green]Delivered[/green] {age} ago"
+
+
 @app.command("status")
 def cmd_status(
     db: Optional[str] = typer.Option(None, "--db", help="Path to SQLite database"),
@@ -383,6 +397,7 @@ def cmd_status(
                     table.add_row("", line)
             count = conn.execute("SELECT COUNT(*) FROM incidents").fetchone()[0]
             table.add_row("Total incidents", str(count))
+            table.add_row("Last alert", _describe_last_alert(conn))
             version = updates.known_update(conn)
             if version:
                 table.add_row("Update", f"[yellow]{version} available[/yellow] (nullguard update)")
@@ -393,6 +408,30 @@ def cmd_status(
         table.add_row("Database", "[yellow]Not found — daemon has not run yet.[/yellow]")
 
     console.print(table)
+
+
+@app.command("test-alert")
+def cmd_test_alert(
+    config: Optional[str] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+    db:     Optional[str] = typer.Option(None, "--db",           help="Path to SQLite database"),
+):
+    """Send a test message to the alert channels and show why it fails."""
+    config_path, db_path = _resolve_paths(config, db)
+    _check_config_or_exit(config_path)
+    conn = init_db(db_path)
+    try:
+        notifier = Notifier.from_config(load_config(config_path), conn)
+        if notifier is None:
+            console.print(
+                "[yellow]Alerting is off.[/yellow] Set `enabled: true` and add a URL "
+                f"under `alerting` in {config_path}."
+            )
+            raise typer.Exit(1)
+        if not _send_test_alert(notifier):
+            raise typer.Exit(1)
+    finally:
+        conn.close()
+    console.print("  After a config change, run [bold]nullguard restart[/bold]: the daemon reads it at start.")
 
 
 @app.command("update")

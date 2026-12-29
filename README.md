@@ -126,7 +126,8 @@ NullGuard is managed globally via the `nullguard` command:
 | `nullguard restart` | Checks the config, then restarts the daemon. With a config error, the running daemon is left alone. |
 | `nullguard ui`     | Opens the live Textual TUI dashboard (safely reads from SQLite WAL).       |
 | `nullguard config` | Opens `config.yaml` securely in your `$EDITOR` (or triggers setup wizard). |
-| `nullguard status` | Shows daemon up-time, lockfiles, and the latest hardware metrics snapshot. |
+| `nullguard status` | Shows daemon up-time, lockfiles, the latest hardware metrics snapshot, and whether the last alert was delivered. |
+| `nullguard test-alert` | Sends a test message to your alert channels and shows why it fails. Use it after changing `alerting`. |
 | `nullguard update` | Installs the latest release and restarts the daemon if it is running. Use `--check` to only look, `--yes` to skip the question. |
 
 `start`, `restart` and `update` pass the environment of the current shell to the daemon, so LLM API keys must be set there. `update` restarts the daemon with the default config and database paths, or those in `NULLGUARD_CONFIG` and `NULLGUARD_DB`.

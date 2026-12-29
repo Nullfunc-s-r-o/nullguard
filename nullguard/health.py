@@ -20,9 +20,9 @@ import socket
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Dict, Optional
 
-import apprise
+from nullguard.alerts import Notifier
 
 
 def build_metrics_str(metrics: Dict[str, float], docker_run: int, docker_total: int) -> str:
@@ -99,8 +99,8 @@ class SystemHealthMonitor:
         self.recovery_seconds = recovery_seconds
         self._states: Dict[str, _MetricState] = {}
 
-    def check(self, metrics: Dict[str, float], ap_obj: Any, metrics_str: str) -> None:
-        if not ap_obj or not self.thresholds:
+    def check(self, metrics: Dict[str, float], notifier: Optional[Notifier], metrics_str: str) -> None:
+        if not notifier or not self.thresholds:
             return
         now = time.time()
         for key, threshold in self.thresholds.items():
@@ -108,11 +108,11 @@ class SystemHealthMonitor:
                 continue
             value = metrics.get(self.CHECKS[key][0], 0.0)
             state = self._states.setdefault(key, _MetricState())
-            self._check_breach(key, state, value, threshold, now, metrics, ap_obj, metrics_str)
-            self._check_recovery(key, state, value, threshold, now, ap_obj, metrics_str)
+            self._check_breach(key, state, value, threshold, now, metrics, notifier, metrics_str)
+            self._check_recovery(key, state, value, threshold, now, notifier, metrics_str)
 
     def _check_breach(self, key: str, state: _MetricState, value: float, threshold: float,
-                      now: float, metrics: Dict[str, float], ap_obj: Any,
+                      now: float, metrics: Dict[str, float], notifier: Notifier,
                       metrics_str: str) -> None:
         is_breached = value >= threshold
 
@@ -153,14 +153,14 @@ class SystemHealthMonitor:
         threading.Thread(
             target=self._send_alert,
             args=(
-                ap_obj, label, value, threshold, unit, precision,
+                notifier, label, value, threshold, unit, precision,
                 metrics_str, None, sustained_desc, extra_info
             ),
             daemon=True,
         ).start()
 
     def _check_recovery(self, key: str, state: _MetricState, value: float, threshold: float,
-                        now: float, ap_obj: Any, metrics_str: str) -> None:
+                        now: float, notifier: Notifier, metrics_str: str) -> None:
         """Report the end of an alert once the metric has stayed below its threshold."""
         if not state.firing:
             return
@@ -182,73 +182,59 @@ class SystemHealthMonitor:
         _, label, unit, precision = self.CHECKS[key]
         threading.Thread(
             target=self._send_recovery,
-            args=(ap_obj, label, value, threshold, unit, precision,
+            args=(notifier, label, value, threshold, unit, precision,
                   metrics_str, state.peak, duration),
             daemon=True,
         ).start()
 
     @staticmethod
-    def _send_alert(ap_obj: Any, label: str, value: float,
+    def _send_alert(notifier: Notifier, label: str, value: float,
                     threshold: float, unit: str, precision: int,
                     metrics_str: str,
                     hostname: Optional[str] = None,
                     sustained_desc: Optional[str] = None,
                     extra_info: Optional[Dict[str, str]] = None) -> None:
-        try:
-            host = hostname or socket.gethostname()
-            curr_str = f"{value:.{precision}f}{unit}"
-            thresh_str = f"{threshold:.{precision}f}{unit}"
+        host = hostname or socket.gethostname()
+        curr_str = f"{value:.{precision}f}{unit}"
+        thresh_str = f"{threshold:.{precision}f}{unit}"
 
-            lines = [
-                f"**System Health Alert: High {label}**\n",
-                f"- **Host:** {host}",
-                f"- **Metric:** {label}",
-                f"- **Current Value:** **{curr_str}**",
-                f"- **Threshold:** **{thresh_str}**",
-            ]
-            if sustained_desc:
-                lines.append(f"- **Sustained Duration:** **{sustained_desc}**")
-            if extra_info:
-                for k, v in extra_info.items():
-                    lines.append(f"- **{k}:** {v}")
-            lines.extend([
-                "- **Status:** Threshold Exceeded",
-                "",
-                "**System Snapshot:**",
-                f"```text\n{metrics_str}\n```",
-            ])
-            body = "\n".join(lines)
-            ap_obj.notify(
-                title=f"⚠️ [{host}] NullGuard: High {label}",
-                body=body,
-                body_format=apprise.NotifyFormat.MARKDOWN,
-            )
-        except Exception:
-            pass
+        lines = [
+            f"**System Health Alert: High {label}**\n",
+            f"- **Host:** {host}",
+            f"- **Metric:** {label}",
+            f"- **Current Value:** **{curr_str}**",
+            f"- **Threshold:** **{thresh_str}**",
+        ]
+        if sustained_desc:
+            lines.append(f"- **Sustained Duration:** **{sustained_desc}**")
+        if extra_info:
+            for k, v in extra_info.items():
+                lines.append(f"- **{k}:** {v}")
+        lines.extend([
+            "- **Status:** Threshold Exceeded",
+            "",
+            "**System Snapshot:**",
+            f"```text\n{metrics_str}\n```",
+        ])
+        body = "\n".join(lines)
+        notifier.send(f"⚠️ [{host}] NullGuard: High {label}", body)
 
     @staticmethod
-    def _send_recovery(ap_obj: Any, label: str, value: float,
+    def _send_recovery(notifier: Notifier, label: str, value: float,
                        threshold: float, unit: str, precision: int,
                        metrics_str: str, peak: float, duration: float) -> None:
-        try:
-            host = socket.gethostname()
-            body = "\n".join([
-                f"**System Health Recovery: {label}**\n",
-                f"- **Host:** {host}",
-                f"- **Metric:** {label}",
-                f"- **Current Value:** **{value:.{precision}f}{unit}**",
-                f"- **Threshold:** **{threshold:.{precision}f}{unit}**",
-                f"- **Peak Value:** **{peak:.{precision}f}{unit}**",
-                f"- **Lasted:** **{format_duration(duration)}**",
-                "- **Status:** Back to Normal",
-                "",
-                "**System Snapshot:**",
-                f"```text\n{metrics_str}\n```",
-            ])
-            ap_obj.notify(
-                title=f"✅ [{host}] NullGuard: {label} back to normal",
-                body=body,
-                body_format=apprise.NotifyFormat.MARKDOWN,
-            )
-        except Exception:
-            pass
+        host = socket.gethostname()
+        body = "\n".join([
+            f"**System Health Recovery: {label}**\n",
+            f"- **Host:** {host}",
+            f"- **Metric:** {label}",
+            f"- **Current Value:** **{value:.{precision}f}{unit}**",
+            f"- **Threshold:** **{threshold:.{precision}f}{unit}**",
+            f"- **Peak Value:** **{peak:.{precision}f}{unit}**",
+            f"- **Lasted:** **{format_duration(duration)}**",
+            "- **Status:** Back to Normal",
+            "",
+            "**System Snapshot:**",
+            f"```text\n{metrics_str}\n```",
+        ])
+        notifier.send(f"✅ [{host}] NullGuard: {label} back to normal", body)

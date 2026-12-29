@@ -4,11 +4,11 @@ from nullguard import health
 from nullguard.health import SystemHealthMonitor, format_duration
 
 
-class FakeApprise:
+class FakeNotifier:
     def __init__(self):
         self.sent = []
 
-    def notify(self, title, body, body_format):
+    def send(self, title, body):
         self.sent.append((title, body))
 
 
@@ -27,7 +27,7 @@ def run(monkeypatch):
     monkeypatch.setattr(health.threading, "Thread", InlineThread)
 
     def _run(values, load_5m=5.0, **options):
-        ap = FakeApprise()
+        ap = FakeNotifier()
         monitor = SystemHealthMonitor({"cpu": 85.0}, **{"recovery_seconds": 10, **options})
         for value in values:
             monitor.check({"cpu_usage_percent": value, "load_5m": load_5m}, ap, "snapshot")
@@ -60,7 +60,7 @@ def test_recovery_can_be_turned_off(run):
 
 
 def test_high_cpu_under_the_load_gate_is_not_a_recovery(monkeypatch, run):
-    ap = FakeApprise()
+    ap = FakeNotifier()
     clock = [0.0]
     monkeypatch.setattr(health.time, "time", lambda: clock[0])
     monitor = SystemHealthMonitor({"cpu": 85.0}, min_load_5m=1.0, recovery_seconds=10)

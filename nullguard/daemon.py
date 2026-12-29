@@ -32,9 +32,7 @@ import socket
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional
-
-import apprise
+from typing import Any, Dict, Optional
 
 try:
     import nullguard_core
@@ -42,6 +40,7 @@ except ImportError:
     print("[NullGuard daemon] nullguard_core not found. Build the C++ extension first.")
     sys.exit(1)
 
+from nullguard.alerts import Notifier
 from nullguard.config import load_config
 from nullguard.database import (
     get_last_position,
@@ -75,32 +74,25 @@ class IncidentWindow:
         self.last_event_time = time.time()
 
 
-# ── Apprise helper ──────────────────────────────────────────────────────────
-def _dispatch_apprise(ap_obj: Any, path: str, summary: str,
-                      metrics: str, analysis: str, count: int,
-                      suppressed: int = 0) -> None:
-    try:
-        host = socket.gethostname()
-        body = (
-            f"**Incident Detected on {host}**\n\n"
-            f"- **File:** {path}\n"
-            f"- **Events Count:** {count}\n"
-            + (f"- **Repeats Suppressed Since Last Alert:** {suppressed}\n" if suppressed else "")
-            + "\n"
-            f"**Logs:**\n"
-            f"```text\n{summary}\n```\n\n"
-            f"**Hardware Snapshot:**\n"
-            f"```text\n{metrics}\n```\n\n"
-            f"**LLM RCA & Mitigation:**\n"
-            f"{analysis}"
-        )
-        ap_obj.notify(
-            title=f"🚨 [{host}] NullGuard Incident: {path}",
-            body=body,
-            body_format=apprise.NotifyFormat.MARKDOWN,
-        )
-    except Exception:
-        pass
+# ── Incident alert ──────────────────────────────────────────────────────────
+def _send_incident_alert(notifier: Notifier, path: str, summary: str,
+                         metrics: str, analysis: str, count: int,
+                         suppressed: int = 0) -> None:
+    host = socket.gethostname()
+    body = (
+        f"**Incident Detected on {host}**\n\n"
+        f"- **File:** {path}\n"
+        f"- **Events Count:** {count}\n"
+        + (f"- **Repeats Suppressed Since Last Alert:** {suppressed}\n" if suppressed else "")
+        + "\n"
+        f"**Logs:**\n"
+        f"```text\n{summary}\n```\n\n"
+        f"**Hardware Snapshot:**\n"
+        f"```text\n{metrics}\n```\n\n"
+        f"**LLM RCA & Mitigation:**\n"
+        f"{analysis}"
+    )
+    notifier.send(f"🚨 [{host}] NullGuard Incident: {path}", body)
 
 
 # ── Incident processor (background thread) ──────────────────────────────────
@@ -110,7 +102,7 @@ def _process_incident(
     metrics_str: str,
     model: str,
     ai_enabled: bool,
-    ap_obj: Optional[Any],
+    notifier: Optional[Notifier],
     throttle: Optional[LLMThrottle],
     suppressed: Optional[int] = 0,
 ) -> None:
@@ -140,17 +132,17 @@ def _process_incident(
     if throttled:
         analysis = "LLM throttled — rate limit active. Alert dispatched without RCA."
         update_incident_analysis(conn, incident_id, analysis)
-        if ap_obj:
-            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total,
-                              suppressed)
+        if notifier:
+            _send_incident_alert(notifier, incident.path, safe_summary, metrics_str, analysis,
+                                 total, suppressed)
         return
 
     if not ai_enabled:
         analysis = "AI Analysis Disabled."
         update_incident_analysis(conn, incident_id, analysis)
-        if ap_obj:
-            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total,
-                              suppressed)
+        if notifier:
+            _send_incident_alert(notifier, incident.path, safe_summary, metrics_str, analysis,
+                                 total, suppressed)
         return
 
     prompt = (
@@ -176,9 +168,9 @@ def _process_incident(
         analysis = f"LLM Error: {exc}"
     finally:
         update_incident_analysis(conn, incident_id, analysis)
-        if ap_obj:
-            _dispatch_apprise(ap_obj, incident.path, safe_summary, metrics_str, analysis, total,
-                              suppressed)
+        if notifier:
+            _send_incident_alert(notifier, incident.path, safe_summary, metrics_str, analysis,
+                                 total, suppressed)
 
 
 # ── Docker helper ───────────────────────────────────────────────────────────
@@ -227,13 +219,6 @@ def run_daemon(
         burst=int(ai_cfg.get("throttle_burst", 3)),
     )
 
-    alert_cfg = config.get("alerting", {})
-    ap_obj = None
-    if alert_cfg.get("enabled") and apprise:
-        ap_obj = apprise.Apprise()
-        for url in alert_cfg.get("urls", []):
-            ap_obj.add(url)
-
     health_cfg = config.get("health_alerts", {})
     health_monitor = SystemHealthMonitor(
         thresholds={k: float(v) for k, v in health_cfg.get("thresholds", {}).items()},
@@ -249,9 +234,10 @@ def run_daemon(
     log_cooldown = LogAlertCooldown(float(log_alert_cfg.get("cooldown_seconds", 300)))
 
     conn = init_db(db_path)
+    notifier = Notifier.from_config(config, conn)
     update_checker = None
     if (config.get("updates") or {}).get("check", True):
-        update_checker = UpdateChecker(conn, ap_obj)
+        update_checker = UpdateChecker(conn, notifier)
     sys_monitor = nullguard_core.SystemMonitor()
 
     # Build log watchers
@@ -289,7 +275,7 @@ def run_daemon(
             d_run, d_tot = _docker_stats()
             metrics_str = build_metrics_str(metrics, d_run, d_tot)
             save_metrics_snapshot(conn, metrics, metrics_str, d_run, d_tot)
-            health_monitor.check(metrics, ap_obj, metrics_str)
+            health_monitor.check(metrics, notifier, metrics_str)
 
             # ── Log polling ───────────────────────────────────────────────
             for path, watcher, ignore in targets:
@@ -310,7 +296,7 @@ def run_daemon(
                     suppressed = log_cooldown.check(path, counts)
                     threading.Thread(
                         target=_process_incident,
-                        args=(conn, inc, metrics_str, ai_model, ai_enabled, ap_obj, throttle,
+                        args=(conn, inc, metrics_str, ai_model, ai_enabled, notifier, throttle,
                               suppressed),
                         daemon=True,
                     ).start()
