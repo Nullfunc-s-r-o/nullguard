@@ -161,7 +161,10 @@ SO_COPIED=false
 shopt -s nullglob
 for so in "${SCRIPT_DIR}"/nullguard_core*.so "${SCRIPT_DIR}"/build/nullguard_core*.so; do
     if [ -f "$so" ]; then
-        cp "$so" "$SITE_PACKAGES/"
+        # Renamed into place: writing over the file would crash a daemon that has it loaded.
+        target="$SITE_PACKAGES/$(basename "$so")"
+        cp "$so" "$target.new"
+        mv -f "$target.new" "$target"
         SO_COPIED=true
     fi
 done
